@@ -89,7 +89,12 @@ tab2MS-persat = "tabascal.scripts.rfi_per_sat_to_MS:main"
 testpaths     = ["tests"]
 log_cli       = true
 log_cli_level = "WARNING"
-addopts       = "--cov=tabascal --cov-report=term-missing"
+# Coverage is asked for where it is wanted (the CI coverage job, `pixi run
+# coverage`) rather than forced on every run: it slows down every targeted
+# local run for a report nobody reads.
+markers = [
+    "slow: runs the whole pipeline in a subprocess (deselect with -m 'not slow')",
+]
 
 # ── Coverage ────────────────────────────────────────────────────────────────────
 
@@ -184,7 +189,7 @@ platforms = ["osx-64", "osx-arm64", "linux-64", "linux-aarch64"]
 [tool.pixi.feature.dev.tasks]
 test           = "pytest tests/"
 test-components = { cmd = "pytest tests/components/", description = "Run component tests only" }
-coverage       = { cmd = "pytest tests/ --cov-report=html", description = "Run tests with coverage and write an HTML report to htmlcov/" }
+coverage       = { cmd = "pytest tests/ --cov=tabascal --cov-report=term-missing --cov-report=html", description = "Run tests with coverage and write an HTML report to htmlcov/" }
 docs-build     = { cmd = "dot -c && sphinx-build -b html docs/ docs/_build/html", description = "Register graphviz plugins then build the HTML docs" }
 docs-clean     = { cmd = "rm -rf docs/_build", description = "Remove built docs" }
 lint           = { cmd = "ruff check tabascal tests ci", description = "Lint with ruff (rules in [tool.ruff])" }

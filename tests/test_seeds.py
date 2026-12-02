@@ -19,6 +19,7 @@ from tabascal.schema import ConfigValidationError, validate_config
 
 from tests.components.test_rfi_signal import make_rfi_config
 from tests.test_base_config import build_stubbed_tab_config, make_ast_config
+from tests import SUBPROCESS_TIMEOUT_S
 
 ABSENT = object()
 DEFAULT_SEED = 1
@@ -405,7 +406,7 @@ def deterministic_fits(tmp_path_factory):
                 "--extra-orbit-dir", str(_res_files("tabascal").joinpath("data/tles")),
                 "-nl",
             ],
-            capture_output=True, text=True, cwd=work, check=False,
+            capture_output=True, text=True, cwd=work, check=False, timeout=SUBPROCESS_TIMEOUT_S,
         )
         assert result.returncode == 0, f"seed {seed} run failed: {result.stderr}"
         fits[seed] = out_dir / "runs" / "latest"

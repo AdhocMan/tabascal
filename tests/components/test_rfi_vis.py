@@ -19,6 +19,7 @@ from tabascal.interferometry import (
 )
 from tabascal.schema import ConfigValidationError
 from .conftest import active_precision, make_constants
+from tests import SUBPROCESS_TIMEOUT_S
 
 
 def create_config(
@@ -628,7 +629,7 @@ def test_every_block_size_agrees_with_the_rfi_axis_split_across_devices():
         [sys.executable, "-c", _SHARDED_BLOCK_SCRIPT],
         capture_output=True,
         text=True,
-        env=env,
+        env=env, timeout=SUBPROCESS_TIMEOUT_S,
     )
 
     assert "SHARDED_BLOCK_OK" in result.stdout, (

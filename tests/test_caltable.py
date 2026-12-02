@@ -37,6 +37,7 @@ from tabascal.ms import (  # noqa: E402
     remove_caltable,
     write_caltable,
 )
+from tests import SUBPROCESS_TIMEOUT_S
 
 
 N_ANT, N_FREQ, N_TIME = 6, 4, 3
@@ -1352,7 +1353,7 @@ def test_importing_ms_does_not_pull_casacore_in():
         "sys.exit(1 if 'casacore.tables' in sys.modules else 0)"
     )
     result = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT_S
     )
 
     assert result.returncode == 0, (

@@ -27,6 +27,7 @@ from tabascal.opt_schedule import (
 from tabascal.tab_tools import run_custom_svi
 
 from tests.test_loss_trace import _toy_problem
+from tests import SUBPROCESS_TIMEOUT_S
 
 EPS = 1e-2
 
@@ -529,7 +530,7 @@ def scheduled_fit(tmp_path_factory):
             "--extra-orbit-dir", str(_res_files("tabascal").joinpath("data/tles")),
             "-nl",
         ],
-        capture_output=True, text=True, cwd=work, check=False,
+        capture_output=True, text=True, cwd=work, check=False, timeout=SUBPROCESS_TIMEOUT_S,
     )
     assert result.returncode == 0, result.stderr
     return result.stdout, out_dir

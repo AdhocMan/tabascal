@@ -19,6 +19,7 @@ import pytest
 from types import SimpleNamespace
 
 from tabascal.scripts.run_tabascal import build_parser
+from tests import SUBPROCESS_TIMEOUT_S
 
 _REPO = Path(__file__).parent.parent
 _DOCS = _REPO / "docs"
@@ -473,7 +474,7 @@ class TestRfiPerSatSubcommand:
                 " if m in sys.modules))\n",
             ],
             capture_output=True,
-            text=True,
+            text=True, timeout=SUBPROCESS_TIMEOUT_S,
         )
 
         assert result.returncode == 0, result.stderr
@@ -624,7 +625,7 @@ class TestDeviceMemoryIsOnDemandUnlessAsked:
             ],
             capture_output=True,
             text=True,
-            env=env,
+            env=env, timeout=SUBPROCESS_TIMEOUT_S,
         )
 
         assert result.returncode == 0, result.stderr

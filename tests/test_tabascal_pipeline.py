@@ -15,6 +15,11 @@ import pytest
 import tabsim
 import yaml
 
+from tests import PIPELINE_TIMEOUT_S
+
+#: Every test here runs tabascal end to end on a simulation, in a subprocess.
+pytestmark = pytest.mark.slow
+
 
 def _load_ci_module(path: Path):
     """Import a CI script by path; ci/ is not a package."""
@@ -42,8 +47,8 @@ def download_test_simulations() -> Path:
     )
 
 
-@pytest.fixture
-def provide_test_data(tmp_path: Path) -> Path:
+@pytest.fixture(scope="session")
+def provide_test_data(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Pytest fixture to download test data from HuggingFace.
 
     Downloads RFI simulation data from the epfl-radio-astro/rfi-simulations dataset
@@ -51,8 +56,13 @@ def provide_test_data(tmp_path: Path) -> Path:
     by HuggingFace (usually in ~/.cache/huggingface).
     If data cannot be downloaded from HuggingFace, it is generated with tabsim.
 
+    Session-scoped: the fallback simulates every config, which is minutes of work,
+    and a function scope repeated it for each of the ~20 tests that use the data.
+    Sharing it is safe because every consumer copies out of it (``_copy_sim``)
+    rather than writing into it.
+
     Args:
-        tmp_path: Pytest fixture providing temporary directory for test files
+        tmp_path_factory: Pytest fixture providing session-scoped temporary directories
 
     Returns:
         Path to the local directory containing the downloaded test data
@@ -67,6 +77,7 @@ def provide_test_data(tmp_path: Path) -> Path:
         )
 
         tabsim_script = Path(tabsim.__file__).parent / "scripts" / "sim_vis.py"
+        tmp_path = tmp_path_factory.mktemp("simulations")
 
         for config_file in TEST_SIM_CONFIGS:
             input_hash = compute_sha256(config_file)
@@ -84,7 +95,7 @@ def provide_test_data(tmp_path: Path) -> Path:
                 capture_output=True,
                 text=True,
                 cwd=tmp_path,
-                check=False,
+                check=False, timeout=PIPELINE_TIMEOUT_S,
             )
 
             if result.returncode != 0:
@@ -262,7 +273,7 @@ def _run_pipeline(
         capture_output=True,
         text=True,
         cwd=tmp_path,
-        check=False,
+        check=False, timeout=PIPELINE_TIMEOUT_S,
     )
     return result.returncode, result.stdout, result.stderr
 
@@ -799,7 +810,7 @@ def test_pipeline_writes_into_its_own_run_directory(
         capture_output=True,
         text=True,
         cwd=tmp_path,
-        check=False,
+        check=False, timeout=PIPELINE_TIMEOUT_S,
     )
     assert result.returncode == 0, f"Tabascal failed: {result.stderr}"
 
@@ -819,7 +830,7 @@ def test_pipeline_writes_into_its_own_run_directory(
         capture_output=True,
         text=True,
         cwd=tmp_path,
-        check=False,
+        check=False, timeout=PIPELINE_TIMEOUT_S,
     )
     assert result.returncode == 0, f"tab2MS failed: {result.stderr}"
     assert "is not what the run read" not in result.stderr
@@ -964,7 +975,7 @@ def test_pipeline_sharded_equivalence(
         provide_test_data, tmp_path / "ref", rfi_backend=rfi_backend
     )
     ref = subprocess.run(
-        ref_cmd, capture_output=True, text=True, cwd=tmp_path / "ref", env=_cpu_env(1)
+        ref_cmd, capture_output=True, text=True, cwd=tmp_path / "ref", env=_cpu_env(1), timeout=PIPELINE_TIMEOUT_S
     )
     assert ref.returncode == 0, f"single-device run failed: {ref.stderr}"
 
@@ -972,7 +983,7 @@ def test_pipeline_sharded_equivalence(
         provide_test_data, tmp_path / "shard", rfi_backend=rfi_backend
     )
     shard = subprocess.run(
-        shard_cmd, capture_output=True, text=True, cwd=tmp_path / "shard", env=_cpu_env(2)
+        shard_cmd, capture_output=True, text=True, cwd=tmp_path / "shard", env=_cpu_env(2), timeout=PIPELINE_TIMEOUT_S
     )
     assert shard.returncode == 0, f"sharded run failed: {shard.stderr}"
 
@@ -1041,7 +1052,7 @@ def test_pipeline_sharded_per_sat(
         provide_test_data, tmp_path, save_rfi_per_sat=True
     )
     run = subprocess.run(
-        cmd, capture_output=True, text=True, cwd=tmp_path, env=_cpu_env(2)
+        cmd, capture_output=True, text=True, cwd=tmp_path, env=_cpu_env(2), timeout=PIPELINE_TIMEOUT_S
     )
 
     assert run.returncode == 0, f"sharded run failed: {run.stderr}"
@@ -1056,20 +1067,56 @@ def test_pipeline_sharded_per_sat(
 _TWO_PROCESS_TIMEOUT_S = 120
 
 
+#: Signs, in a rank's stderr, that the coordinator lost its port to another
+#: process between the free-port probe and its own bind.
+_PORT_TAKEN = ("address already in use", "failed to add port", "errno 98", "errno 48")
+
+#: Fresh ports to try before a lost bind is reported as a failure.
+_PORT_ATTEMPTS = 3
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("localhost", 0))
+        return s.getsockname()[1]
+
+
 def _run_two_processes(cmd: list[str], work_dir: Path) -> list[tuple[str, str]]:
     """Run ``cmd`` as two coordinated jax.distributed ranks; return their output.
 
     One CPU device per process (no ``--xla_force_host_platform_device_count``):
     the two must contribute one device each to a 2-device global mesh. Asserts
     both exited cleanly, so a caller can go straight to what the run produced.
+
+    The coordinator port is probed free and then released for rank 0 to bind,
+    and something else can take it in between. That shows up as a rank failing
+    to bind, not as a tabascal failure, so it is retried on a fresh port.
+    """
+    for attempt in range(_PORT_ATTEMPTS):
+        procs, outs = _launch_two_ranks(cmd, work_dir, _free_port())
+        lost_port = any(p.returncode != 0 for p in procs) and any(
+            sign in err.lower() for _, err in outs for sign in _PORT_TAKEN
+        )
+        if not lost_port or attempt == _PORT_ATTEMPTS - 1:
+            break
+        logging.warning("coordinator port was taken before rank 0 bound it; retrying")
+
+    for rank, (p, (out, err)) in enumerate(zip(procs, outs)):
+        assert p.returncode == 0, f"rank {rank} failed:\nstdout:\n{out}\nstderr:\n{err}"
+
+    return outs
+
+
+def _launch_two_ranks(cmd: list[str], work_dir: Path, port: int):
+    """Start both ranks against ``port``, wait for them, and collect their output.
+
+    Fails the test outright if they do not finish in time; otherwise returns the
+    finished processes and each one's ``(stdout, stderr)``.
     """
 
     import os
-    import socket
-
-    with socket.socket() as s:
-        s.bind(("localhost", 0))
-        port = s.getsockname()[1]
 
     # Drop any launcher variables we inherited: ``init_distributed`` consults SLURM /
     # OpenMPI / PMI before the torchrun-style ``WORLD_SIZE``/``RANK`` pair, so running
@@ -1143,10 +1190,7 @@ def _run_two_processes(cmd: list[str], work_dir: Path) -> list[tuple[str, str]]:
             f"it. Check the network and rerun.\n{report}"
         )
 
-    for rank, (p, (out, err)) in enumerate(zip(procs, outs)):
-        assert p.returncode == 0, f"rank {rank} failed:\nstdout:\n{out}\nstderr:\n{err}"
-
-    return outs
+    return procs, outs
 
 
 def test_pipeline_multiprocess(

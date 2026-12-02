@@ -44,6 +44,7 @@ from .conftest import active_precision, assert_transform_roundtrip, make_constan
 # its scale through a MEASINFO record the way casacore does. Imported rather
 # than restated so the scale under test is the one read_ms actually reads.
 from ..test_ms import _keywords, run_reader  # noqa: F401 -- run_reader is a fixture
+from tests import SUBPROCESS_TIMEOUT_S
 
 
 # ---------------------------------------------------------------------------
@@ -1131,7 +1132,7 @@ def test_multi_device_padded_sources_dark():
         [sys.executable, "-c", _MULTI_DEVICE_SCRIPT],
         capture_output=True,
         text=True,
-        env=env,
+        env=env, timeout=SUBPROCESS_TIMEOUT_S,
     )
 
     assert "MULTI_DEVICE_OK" in result.stdout, (

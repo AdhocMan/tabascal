@@ -31,6 +31,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from tests import SUBPROCESS_TIMEOUT_S
 
 _REPO = Path(__file__).parent.parent
 
@@ -81,7 +82,7 @@ def tracked_files(repo=_REPO):
         out = subprocess.run(
             ["git", "-C", str(repo), "ls-files", "-z"],
             capture_output=True,
-            check=True,
+            check=True, timeout=SUBPROCESS_TIMEOUT_S,
         ).stdout
     except (OSError, subprocess.CalledProcessError) as e:  # pragma: no cover
         pytest.skip(f"not a git checkout, so there is no committed tree to scan: {e}")

@@ -22,6 +22,7 @@ from tabascal.jitter import (
 from tabascal.seeds import component_key, describe_random_draws
 
 from tests.test_seeds import COMPONENTS
+from tests import SUBPROCESS_TIMEOUT_S
 
 
 def start():
@@ -303,7 +304,7 @@ def jittered_fits(tmp_path_factory):
             capture_output=True, text=True, cwd=work, check=False,
             env={**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, [
                 str(script.parents[2]), os.environ.get("PYTHONPATH"),
-            ]))},
+            ]))}, timeout=SUBPROCESS_TIMEOUT_S,
         )
         assert result.returncode == 0, f"seed {seed} run failed: {result.stderr}"
         fits[seed] = (result.stdout, out_dir / "runs" / "latest", config_path)
