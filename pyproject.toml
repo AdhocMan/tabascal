@@ -65,7 +65,9 @@ test  = ["pytest", "pytest-cov", "huggingface-hub", "tabsim>=0.1.0"]
 # everything docs/conf.py imports. The graphviz `dot` binary is not pip-installable
 # and is provided by apt there / the pixi dev environment here.
 docs  = ["sphinx", "sphinx-rtd-theme", "myst-parser"]
-dev   = ["pre-commit", "reframe-hpc", "tabascal[test,docs]"]
+# Pinned so CI, pre-commit and a local run agree on what is an error.
+lint  = ["ruff==0.17.6", "mypy==2.4.1"]
+dev   = ["pre-commit", "reframe-hpc", "tabascal[test,docs,lint]"]
 # ri_kernels[cuda12] chains to jax[cuda12] + the ri_kernels_cuda12 add-on wheel
 # holding libri_kernels_cuda.so, so this is a complete GPU install. Linux only —
 # the add-on wheels are manylinux-only.
@@ -103,6 +105,73 @@ exclude_also = [
     "raise NotImplementedError",
 ]
 
+# ── Ruff ──────────────────────────────────────────────────────────────────────
+# Lint only: `ruff format` is not enforced yet, since adopting it rewrites most
+# files at once and would conflict with every open branch. CI and pre-commit run
+# `ruff check` with this rule set.
+
+[tool.ruff]
+target-version = "py310"
+extend-exclude = ["docs/_build"]
+
+[tool.ruff.lint]
+# pyflakes, the pycodestyle errors that are bugs rather than style, and bugbear.
+select = ["E4", "E7", "E9", "F", "B"]
+ignore = [
+    "E402",  # imports after code are deliberate: lazy, or after a precision/backend switch
+    "E731",  # small named lambdas are used as closures throughout
+    "E741",  # `l` is the direction cosine
+    "B023",  # closures built and called within the same loop iteration
+    "B028",  # warnings.warn without stacklevel
+    "B905",  # zip(strict=) -- worth adopting, but site by site
+]
+
+[tool.ruff.lint.per-file-ignores]
+# ReFrame's builtins (parameter, variable, run_after, ...) come in by star import.
+"ci/reframe/*.py" = ["F403", "F405", "F821"]
+"tests/components/test_rfi_vis.py" = ["F403", "F405"]
+# Fixtures imported for pytest and then requested by name as arguments.
+"tests/**" = ["F811"]
+
+# ── Mypy ──────────────────────────────────────────────────────────────────────
+# Gradual: every module is checked, so new code is held to it, but the modules
+# below had errors when the check was introduced and are excluded until fixed.
+# Remove a module from the list once `mypy` passes on it.
+
+[tool.mypy]
+python_version = "3.10"
+files = ["tabascal"]
+ignore_missing_imports = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+module = [
+    "tabascal.components",
+    "tabascal.components.ast_signal",
+    "tabascal.components.ast_vis",
+    "tabascal.components.gains",
+    "tabascal.components.rfi_signal",
+    "tabascal.components.rfi_vis",
+    "tabascal.components.trajectory",
+    "tabascal.config",
+    "tabascal.distributed",
+    "tabascal.fft_gp",
+    "tabascal.gain_table",
+    "tabascal.imports",
+    "tabascal.jitter",
+    "tabascal.ms",
+    "tabascal.opt_schedule",
+    "tabascal.orbit_config",
+    "tabascal.rfi_estimate",
+    "tabascal.run_dir",
+    "tabascal.schema",
+    "tabascal.scripts._run_tabascal_impl",
+    "tabascal.tab_tools",
+    "tabascal.timing",
+    "tabascal.write",
+]
+ignore_errors = true
+
 # ── Pixi ──────────────────────────────────────────────────────────────────────
 # name / version / description / python are inherited from [project] above.
 
@@ -118,6 +187,8 @@ test-components = { cmd = "pytest tests/components/", description = "Run compone
 coverage       = { cmd = "pytest tests/ --cov-report=html", description = "Run tests with coverage and write an HTML report to htmlcov/" }
 docs-build     = { cmd = "dot -c && sphinx-build -b html docs/ docs/_build/html", description = "Register graphviz plugins then build the HTML docs" }
 docs-clean     = { cmd = "rm -rf docs/_build", description = "Remove built docs" }
+lint           = { cmd = "ruff check tabascal tests ci", description = "Lint with ruff (rules in [tool.ruff])" }
+typecheck      = { cmd = "mypy", description = "Type-check with mypy (config in [tool.mypy])" }
 perf-test      = { cmd = "reframe -C ci/reframe/settings.py -c ci/reframe/tabascal_perf_check.py --system=generic --exec-policy=serial --run --performance-report --report-file=reframe_results.json", description = "Run Re-Frame performance benchmark locally" }
 
 # ── Shared conda dependencies (all environments) ───────────────────────────────
@@ -189,6 +260,9 @@ ri_kernels_cuda12 = ">=0.2.4,<0.3"
 pytest           = "*"
 pytest-cov       = "*"
 pre-commit       = "*"
+# Pinned as in the `lint` extra, so pixi, CI and pre-commit agree.
+ruff             = "==0.17.6"
+mypy             = "==2.4.1"
 huggingface_hub  = "*"
 sphinx           = "*"
 sphinx-rtd-theme = "*"

@@ -21,7 +21,7 @@ from pydantic import Field, model_validator
 import os
 import warnings
 
-from typing import Dict, FrozenSet, List, Literal, Optional, Tuple, Union
+from typing import Dict, List, Literal, Tuple, Union
 
 #: The width of the amplitude prior when the config leaves it unset, as a percentage
 #: of ``amp_mean``. A real array's antennas differ in sensitivity by far more than a

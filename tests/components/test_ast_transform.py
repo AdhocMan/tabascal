@@ -149,8 +149,6 @@ def test_the_dft_matches_the_fft(tmp_path, block_size):
 def test_the_dft_gradients_match_the_fft(tmp_path):
     """Reverse mode too: the transpose of a matrix product is not the transpose
     of a pad, a shift and an inverse transform, even where the values agree."""
-    config = ast_config(tmp_path)
-
     def value_and_grad(transform):
         comp, vis = _route(transform, ast_config(tmp_path))
 

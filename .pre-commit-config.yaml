@@ -1,0 +1,30 @@
+# Install with `pre-commit install` (pre-commit is in the dev extra). The ruff
+# version matches the `lint` extra in pyproject.toml and the CI lint job, so a
+# commit that passes here passes there. Rules live in pyproject.toml.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=1024"]
+
+  # mypy needs tabascal's own dependencies to resolve imports, so it runs from
+  # the active environment (`pip install -e ".[lint]"`) rather than an isolated
+  # hook environment. Configured, including its per-module baseline, in
+  # pyproject.toml.
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: mypy
+        language: system
+        types: [python]
+        pass_filenames: false

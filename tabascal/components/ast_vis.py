@@ -1,5 +1,5 @@
 from math import ceil, isfinite, sqrt
-from typing import Any, FrozenSet, Literal, Optional, Tuple, Union
+from typing import Any, Literal, Optional, Tuple, Union
 
 from jax import checkpoint, lax, vmap
 import jax.numpy as jnp

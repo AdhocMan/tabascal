@@ -1087,7 +1087,8 @@ class TestTheStoreIsStreamedInto:
         write_results_xds(pred, config, path)
         before = _tree(path)
 
-        with pytest.raises(Exception):
+        # zarr's ContainsGroupError, a ValueError.
+        with pytest.raises(ValueError):
             write_results_xds(pred, config, path, overwrite=False)
 
         assert _tree(path) == before

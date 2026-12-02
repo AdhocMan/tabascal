@@ -29,7 +29,6 @@ from tabascal.orbit import check_epoch_agreement, preflight_tle_check
 from tabascal.orbit_config import normalise_tle_config
 from tabascal.schema import (
     ComponentSpec,
-    ConfigValidationError,
     FineTimeIntegrationMixin,
     FreqIntegrationMixin,
     RFIGPConfig,

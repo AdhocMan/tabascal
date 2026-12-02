@@ -11,7 +11,6 @@ where the model is assembled rather than left to the fit to discover.
 """
 
 import importlib.util
-import os
 import warnings
 from types import SimpleNamespace
 
@@ -832,7 +831,6 @@ class TestScaleKeysReachTheComponent:
         re-implementation of its arithmetic, so it is the shipped path that is pinned.
         """
         n_ant = 6
-        rng = np.random.default_rng(0)
         # Phases spread over the whole circle, including near +/-pi.
         g = np.exp(1j * np.linspace(-np.pi + 1e-3, np.pi, n_ant))
         path = tmp_path / "gain.npz"

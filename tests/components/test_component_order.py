@@ -463,7 +463,7 @@ def test_no_shipped_yaml_carrying_a_component_list_is_unreadable():
     """A shipped example that cannot be read is a failure, never a skip."""
     assert not BROKEN_SHIPPED_LISTS, (
         "shipped YAML carrying a 'components:' key could not be read as a "
-        f"model.components list:\n  " + "\n  ".join(BROKEN_SHIPPED_LISTS)
+        "model.components list:\n  " + "\n  ".join(BROKEN_SHIPPED_LISTS)
     )
 
 

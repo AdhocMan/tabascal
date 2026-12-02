@@ -7,7 +7,6 @@ from tabascal.distributed import (
     sharding_enabled,
 )
 from tabascal.gain_table import gains_from_tables, normalise_gain_tables
-from tabascal.imports import import_components
 from tabascal.interferometry import baseline_gains
 from tabascal.ms import (
     fitted_correlation,

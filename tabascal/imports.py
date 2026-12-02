@@ -172,7 +172,7 @@ def import_components(
         except ValueError:
             raise ImportError(
                 f"'{ref}' is not a valid 'module.Class' or 'module:Class' reference."
-            )
+            ) from None
         return mod, cls
 
     for ref in class_paths:

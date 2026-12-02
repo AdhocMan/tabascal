@@ -1545,7 +1545,7 @@ class TestExtractFromZarr:
     ):
         """Silently differencing the nearest far-away channel is the worse failure."""
         a1, _ = pairs()
-        ms = stub_ms()
+        stub_ms()
         model = np.zeros((len(a1), N_FREQ, N_TIME), dtype=complex)
         elsewhere = np.linspace(2.4e9, 2.41e9, N_FREQ)
         zarr_path = self._zarr(tmp_path, model, freqs=elsewhere)

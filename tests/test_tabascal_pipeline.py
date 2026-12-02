@@ -90,7 +90,7 @@ def provide_test_data(tmp_path: Path) -> Path:
             if result.returncode != 0:
                 raise RuntimeError(
                     f"Data generation failed for {config_file}: {result.stderr}"
-                )
+                ) from e
 
         return tmp_path
 

@@ -16,7 +16,7 @@ import os
 #: Applied around each figure this module draws, rather than written into the
 #: global rcParams at import, which would restyle every other figure in the
 #: process (the tests', and any caller's) as a side effect of importing this.
-_STYLE = {"font.size": 18}
+_FONT_SIZE = 18
 
 
 @contextmanager
@@ -27,7 +27,7 @@ def _figure(n_rows: int, n_cols: int, **kwargs):
     on the way out whether or not drawing it raised, and only that figure, so a
     caller's own open figures are left alone.
     """
-    with plt.rc_context(_STYLE):
+    with plt.rc_context({"font.size": _FONT_SIZE}):
         fig, ax = plt.subplots(n_rows, n_cols, squeeze=False, **kwargs)
         try:
             yield fig, ax
@@ -35,7 +35,7 @@ def _figure(n_rows: int, n_cols: int, **kwargs):
             plt.close(fig)
 
 
-def per_sample_rmse(pred: NDArray, true: NDArray) -> NDArray:
+def per_sample_rmse(pred: NDArray, true: NDArray) -> jax.Array:
     """RMSE of each sample on each row, over the frequency and time axes.
 
     ``pred`` is ``(n_sample, n_row, n_freq, n_time)`` and ``true`` the

@@ -860,7 +860,6 @@ class TestSatelliteElevations:
         from tabascal.components.trajectory import get_satellite_elevations
         from tests.tle_helpers import make_tle_record
         from skyfield.api import load, wgs84
-        from skyfield.positionlib import Geocentric
         from skyfield.toposlib import ITRSPosition
         from skyfield.units import Distance
 

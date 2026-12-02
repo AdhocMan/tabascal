@@ -3,7 +3,7 @@ from typing import Any, Literal, Optional
 import jax.numpy as jnp
 from jax import checkpoint, lax
 import numpy as np
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
 from tabascal.distributed import psum_over_rfi, sharding_enabled
 from tabascal.interferometry import (

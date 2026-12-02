@@ -234,7 +234,7 @@ def format_validation_error(
         else:
             lines.append(f"  - {loc}: {msg}" if loc else f"  - {msg}")
     header = "Configuration validation failed:\n" if len(lines) > 1 else "Configuration validation failed: "
-    body = "\n".join(lines) if len(lines) > 1 else lines[0].lstrip("  - ") if lines else str(err)
+    body = "\n".join(lines) if len(lines) > 1 else lines[0].removeprefix("  - ") if lines else str(err)
     return ConfigValidationError(header + body, cause=err)
 
 

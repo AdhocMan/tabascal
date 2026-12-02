@@ -1,8 +1,7 @@
 """FFT-based Gaussian Process utilities."""
 
-import functools
 from functools import reduce
-from typing import Dict, List, Optional, Tuple
+from typing import List, Tuple
 
 import jax
 import jax.numpy as jnp

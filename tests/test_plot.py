@@ -192,7 +192,7 @@ class TestStyleIsLocal:
 
         fig = next(iter(saved.values()))
         # axes.labelsize defaults to "medium", i.e. font.size.
-        assert fig.axes[0].xaxis.label.get_fontsize() == plot._STYLE["font.size"]
+        assert fig.axes[0].xaxis.label.get_fontsize() == plot._FONT_SIZE
 
 
 def test_time_units_scale_with_the_span():

@@ -1,0 +1,64 @@
+name: Lint
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - '**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ruff:
+    name: ruff check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      # Only ruff: linting does not import the package, so its dependencies
+      # are not needed. The version is the `lint` extra's.
+      - name: Install ruff
+        run: python -m pip install "ruff==0.17.6"
+
+      - name: Run ruff check
+        run: ruff check --output-format=github tabascal tests ci
+
+  mypy:
+    name: mypy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # The package and its dependencies, so imports resolve to real types
+      # rather than Any. Configuration, including the per-module baseline of
+      # modules not yet clean, is in pyproject.toml.
+      - name: Install tabascal with the lint extra
+        run: python -m pip install -e ".[lint]"
+
+      - name: Run mypy
+        run: mypy

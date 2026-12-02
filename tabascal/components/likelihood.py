@@ -12,7 +12,7 @@ def gaussian(pred, obs, args):
     with numpyro.handlers.mask(mask=inv_flags):
         numpyro.sample(
             "obs",
-            dist.Normal(pred_ri, args["noise"]),  # type: ignore
+            dist.Normal(pred_ri, args["noise"]),
             obs=obs_ri,
         )
 

@@ -12,7 +12,6 @@ import xarray as xr
 import jax.numpy as jnp
 import pytest
 
-from tabascal import truth
 from tabascal.truth import (
     TruthError,
     available_truth,

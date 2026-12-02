@@ -17,7 +17,6 @@ rather than by the parameterisation. Three things are worth locking in:
   put them back.
 """
 
-import os
 from types import SimpleNamespace
 
 import jax
@@ -32,7 +31,6 @@ from numpyro.infer.util import log_density
 
 from tabascal import tab_tools
 from tabascal.components.likelihood import gaussian
-from tabascal.config import yaml_load
 from tabascal.noise import broadcast_to_vis, representative_sigma
 from tabascal.tab_tools import (
     build_trace_metrics,

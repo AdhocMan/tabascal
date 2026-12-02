@@ -13,8 +13,6 @@ options the code takes, and ``zeros`` has to mean what it says -- an initial
 astronomical visibility of zero, through the forward the model actually runs.
 """
 
-import re
-from importlib.resources import files
 
 import jax
 import jax.numpy as jnp

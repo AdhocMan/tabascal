@@ -1,6 +1,6 @@
 from tqdm import trange
 
-from numpyro.infer import Predictive, SVI
+from numpyro.infer import Predictive
 
 import optax
 
@@ -20,7 +20,7 @@ so the field was always ``None`` and no caller ever read it.
 
 import jax
 import jax.numpy as jnp
-from jax import random, Array
+from jax import Array
 from jax.tree_util import tree_map
 
 from tabascal.config import VIS_STATE_KEYS

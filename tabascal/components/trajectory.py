@@ -21,7 +21,7 @@ from tabascal.schema import PositiveInt, StrictInt, TrajectoryConfig
 from tabascal.timing import measure_runtime
 from tabascal.time import JulianDate, apparent_radec_of_date, gast_deg, secs_to_days, skyfield_time, timescale
 
-from typing import Literal, Optional, Union
+from typing import Literal, Union
 from pydantic import Field, model_validator
 
 import sgp4jax
@@ -29,7 +29,7 @@ from sgp4jax import WGS72 as gravity
 from sgp4jax._sgp4init import sgp4init
 
 import jax.numpy as jnp
-from jax import vmap, Array
+from jax import vmap
 import numpy as np
 from numpy.typing import NDArray
 

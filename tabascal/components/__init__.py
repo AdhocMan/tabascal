@@ -162,7 +162,7 @@ class Component(ABC):
         """
         return {}
 
-    def _set_outputs(self):
+    def _set_outputs(self):  # noqa: B027 -- an optional hook, a no-op by default
         pass
 
 
