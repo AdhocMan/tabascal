@@ -120,6 +120,42 @@ def load_config(path: str) -> RunConfig:
 _FROM_MODEL = object()
 
 
+def max_usable_amplitude(vis_obs, flags=None) -> Optional[float]:
+    """The largest visibility amplitude that is a measurement, or None if none is.
+
+    Flagged samples are excluded -- the MS's flags and the uncalibratable ones,
+    the ``estimator_flags`` that say where an amplitude may be measured -- and so
+    is anything non-finite: a single NaN in a flagged sample would otherwise
+    make the maximum NaN, and every sampling rate derived from it with it.
+    """
+    amp = np.abs(np.asarray(vis_obs))
+    usable = np.isfinite(amp)
+    if flags is not None:
+        usable &= ~np.broadcast_to(np.asarray(flags, dtype=bool), amp.shape)
+    if not usable.any():
+        return None
+    return float(np.max(amp[usable]))
+
+
+def rfi_snr_factor(max_rfi_vis: Optional[float], noise: Optional[float]) -> float:
+    """``sqrt(max |V| / 6 sigma)``, by which the RFI sampling rate scales with brightness.
+
+    RFI at the six-sigma level is sampled at the fringe rate's own pace, brighter
+    RFI proportionally faster. Where either side is unknown -- an MS with no
+    noise column, which the light-curve extractor accepts (``require_noise=False``),
+    or no unflagged finite sample to measure an amplitude from -- there is no
+    ratio to take, and the factor is 1: sampled as RFI at that threshold would be.
+    """
+    if max_rfi_vis is None or noise is None:
+        missing = "no noise estimate" if noise is None else "no unflagged finite visibility"
+        print(
+            f"Note: {missing} to scale the RFI sampling by; sampling at the "
+            "fringe rate alone."
+        )
+        return 1.0
+    return float(np.sqrt(max_rfi_vis / (6 * noise)))
+
+
 class TabConfig:
     """Observation data and resolved runtime configuration for TABASCAL."""
 
@@ -626,7 +662,9 @@ class TabConfig:
         min_divisors: int = 8,
         grid: Optional[str] = None,
     ):
-        self.max_rfi_vis = np.max(np.abs(self.vis_obs))
+        self.max_rfi_vis = max_usable_amplitude(
+            self.vis_obs, getattr(self, "estimator_flags", None)
+        )
 
         # The data-grid route (grid == "data", see components.rfi_grid)
         # integrates each cell in closed form and never forms a fine time grid,
@@ -686,7 +724,7 @@ class TabConfig:
         sample_freq_bl = (
             np.pi
             * np.max(np.abs(fringe_freq), axis=(0, 1))
-            * np.sqrt(self.max_rfi_vis / (6 * self.noise_scalar))
+            * rfi_snr_factor(self.max_rfi_vis, self.noise_scalar)
         )
         n_int_times = np.ceil(time_int_factor * self.int_time * sample_freq_bl).astype(int)
 

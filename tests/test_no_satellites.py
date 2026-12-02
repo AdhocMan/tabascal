@@ -7,6 +7,7 @@ is only half of it: the RFI sampling estimate then has to survive them too.
 """
 
 import numpy as np
+import pytest
 from types import SimpleNamespace
 
 from tabascal.components.trajectory import fetch_orbital_elements
@@ -67,3 +68,55 @@ def test_rfi_sampling_estimate_does_not_touch_the_satellite_path():
         assert not hasattr(config, attribute), (
             f"the satellite-free path read {attribute!r}; it should have returned first"
         )
+
+
+# ---------------------------------------------------------------------------
+# The amplitude and noise the sampling rate scales with
+# ---------------------------------------------------------------------------
+
+
+class TestTheSamplingScale:
+    """``sqrt(max |V| / 6 sigma)`` from what is measurable, or 1 where nothing is."""
+
+    def test_a_flagged_nan_does_not_poison_the_maximum(self):
+        from tabascal.config import max_usable_amplitude
+
+        vis = np.array([[1.0, np.nan], [3.0, 2.0]], dtype=complex)
+        flags = np.array([[False, True], [False, False]])
+
+        assert max_usable_amplitude(vis, flags) == 3.0
+
+    def test_flagged_samples_are_not_measured(self):
+        from tabascal.config import max_usable_amplitude
+
+        vis = np.array([[1.0, 100.0], [3.0, 2.0]], dtype=complex)
+        flags = np.array([[False, True], [False, False]])
+
+        assert max_usable_amplitude(vis, flags) == 3.0
+
+    def test_an_unflagged_non_finite_sample_is_skipped_too(self):
+        from tabascal.config import max_usable_amplitude
+
+        vis = np.array([1.0, np.inf, 2.0], dtype=complex)
+
+        assert max_usable_amplitude(vis) == 2.0
+
+    def test_nothing_usable_is_none(self):
+        from tabascal.config import max_usable_amplitude
+
+        vis = np.array([np.nan, 5.0], dtype=complex)
+
+        assert max_usable_amplitude(vis, np.array([False, True])) is None
+
+    def test_the_factor_is_the_ratio_to_six_sigma(self):
+        from tabascal.config import rfi_snr_factor
+
+        assert rfi_snr_factor(24.0, 1.0) == pytest.approx(2.0)
+
+    @pytest.mark.parametrize("amp, noise", [(24.0, None), (None, 1.0), (None, None)])
+    def test_an_unknown_side_gives_a_factor_of_one(self, amp, noise, capsys):
+        """`light-curve -c` runs with require_noise=False, where noise_scalar is None."""
+        from tabascal.config import rfi_snr_factor
+
+        assert rfi_snr_factor(amp, noise) == 1.0
+        assert "fringe rate alone" in capsys.readouterr().out

@@ -175,6 +175,10 @@ class TestNoradIdFile:
         path = self._write(tmp_path, "25544  # ISS\n38833 # NAVSTAR\n")
         assert tle_config.read_norad_ids_file(path) == [25544, 38833]
 
+    def test_a_line_may_carry_several_comma_or_space_separated_ids(self, tmp_path):
+        path = self._write(tmp_path, "25544, 38833 20452  # three\n111\n")
+        assert tle_config.read_norad_ids_file(path) == [25544, 38833, 20452, 111]
+
     def test_duplicates_collapse_preserving_order(self, tmp_path):
         path = self._write(tmp_path, "333\n111\n333\n")
         assert tle_config.read_norad_ids_file(path) == [333, 111]

@@ -292,8 +292,15 @@ def resolve_norad_ids(args):
     if args.norad_ids:
         return _parse_norad_ids(args.norad_ids)
     if args.norad_path:
-        with open(args.norad_path) as fh:
-            return _parse_norad_ids(fh.read())
+        # The reader `tabascal run -np` uses, so `#` comments and the error that
+        # names the bad line are the same here. Imported here, not at the top:
+        # building this parser must not import JAX.
+        from tabascal.orbit_config import TLEConfigurationError, read_norad_ids_file
+
+        try:
+            return read_norad_ids_file(args.norad_path)
+        except TLEConfigurationError as error:
+            raise SystemExit(str(error)) from error
 
     raise SystemExit(
         "No NORAD IDs given. Provide -n/--norad-ids, -np/--norad-path, or a "

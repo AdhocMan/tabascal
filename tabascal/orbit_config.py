@@ -193,12 +193,16 @@ def normalise_norad_ids(values, source: str = "norad_ids") -> list[int]:
 
 
 def read_norad_ids_file(path) -> list[int]:
-    """Read one NORAD catalogue ID per line from *path*.
+    """Read NORAD catalogue IDs from *path*: one per line, or comma/space separated.
 
-    Blank lines and ``#`` comments are ignored; anything else must be a single
+    Blank lines and ``#`` comments are ignored; every other token must be a
     positive integer. Errors name the offending file *and line number* so a typo
     in a long list is trivially located. IDs are de-duplicated with their first
     occurrence's order preserved.
+
+    The one reader of a NORAD ID file, for ``tabascal run -np`` and the
+    trajectory component's ``norad_ids_path`` as well as ``light-curve -np`` and
+    ``search -np``, so a file one of them accepts the others do too.
     """
     path = Path(path)
     try:
@@ -209,13 +213,11 @@ def read_norad_ids_file(path) -> list[int]:
     out: list[int] = []
     seen: set[int] = set()
     for lineno, raw in enumerate(text.splitlines(), start=1):
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        nid = _as_norad_id(line, f"{path}:{lineno}")
-        if nid not in seen:
-            seen.add(nid)
-            out.append(nid)
+        for token in raw.split("#", 1)[0].replace(",", " ").split():
+            nid = _as_norad_id(token, f"{path}:{lineno}")
+            if nid not in seen:
+                seen.add(nid)
+                out.append(nid)
     return out
 
 

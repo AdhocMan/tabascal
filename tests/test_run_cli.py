@@ -728,6 +728,21 @@ class TestLightCurveInputs:
         args = _parse("light-curve", "-ms", "o.ms", "-np", str(path))
         assert self._mod().resolve_norad_ids(args) == [27868, 57865]
 
+    @pytest.mark.parametrize("command", ["light-curve", "search"])
+    def test_a_norad_file_reads_as_it_does_for_run(self, tmp_path, command):
+        """`#` comments, which `tabascal run -np` has always accepted."""
+        path = tmp_path / "ids.txt"
+        path.write_text("# GPS\n27868  # one\n57865, 44000\n\n")
+        args = _parse(command, "-ms", "o.ms", "-np", str(path))
+        assert self._mod().resolve_norad_ids(args) == [27868, 57865, 44000]
+
+    def test_a_bad_norad_file_names_its_line(self, tmp_path):
+        path = tmp_path / "ids.txt"
+        path.write_text("27868\nnot-an-id\n")
+        args = _parse("light-curve", "-ms", "o.ms", "-np", str(path))
+        with pytest.raises(SystemExit, match=r"ids\.txt:2"):
+            self._mod().resolve_norad_ids(args)
+
     def test_an_ms_is_required_without_a_config(self):
         with pytest.raises(SystemExit, match="-ms"):
             self._mod().resolve_ms_path(_parse("light-curve", "-n", "1"), None)
