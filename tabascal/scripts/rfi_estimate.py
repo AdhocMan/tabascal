@@ -716,20 +716,20 @@ def _from_config(args, offset_fit=None):
         # through: subtracting positionally would meet a full-band store with a
         # config narrowed by data.freq_hz and difference two different channels,
         # and a store from another observation would be differenced at all.
-        xds = xr.open_zarr(args.zarr)
-        _check_zarr_identity(
-            xds,
-            args.zarr,
-            len(np.asarray(tab_config.a1)),
-            tab_config.times_mjd,
-            config.data.corr,
-        )
-        model = _model_on_ms_channels(
-            xds,
-            tab_config.freqs,
-            args.zarr,
-            getattr(tab_config, "chan_widths", None),
-        )
+        with xr.open_zarr(args.zarr) as xds:
+            _check_zarr_identity(
+                xds,
+                args.zarr,
+                len(np.asarray(tab_config.a1)),
+                tab_config.times_mjd,
+                config.data.corr,
+            )
+            model = _model_on_ms_channels(
+                xds,
+                tab_config.freqs,
+                args.zarr,
+                getattr(tab_config, "chan_widths", None),
+            )
         vis = np.asarray(tab_config.vis_obs) - model
 
     result = light_curves_from_config(

@@ -182,7 +182,7 @@ class PhaseCalculationRFIFine(Component):
             self._validate_dimensions()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def _compute_ant_pos(self):
 
@@ -335,7 +335,7 @@ class FixedOrbitFine(Component):
             self._validate_dimensions()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def build_set_params(self):
 
@@ -477,7 +477,7 @@ class FixedOrbit(Component):
             self._validate_dimensions()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def build_set_params(self):
 
@@ -660,7 +660,7 @@ class NoDragOrbitFine(Component):
             self._validate_dimensions()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     
     def sats_init(self, elements):
@@ -842,7 +842,7 @@ class OrbitFine(Component):
             self._validate_dimensions()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
     
     def sats_init(self, elements):
 

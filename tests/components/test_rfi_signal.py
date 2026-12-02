@@ -488,6 +488,19 @@ class TestComponentContract:
         assert jnp.allclose(eager, jitted, atol=tol())
 
     @pytest.mark.parametrize("cls", ALL_CLASSES)
+    def test_a_setup_failure_keeps_its_cause(self, cls, monkeypatch):
+        """The RuntimeError a failed setup raises chains the error that caused it,
+        so its type and traceback are not lost behind the message."""
+        def fail(self):
+            raise ValueError("not representable")
+
+        monkeypatch.setattr(cls, "_check_sigma_rfi_k", fail)
+        with pytest.raises(RuntimeError, match="setup failed") as excinfo:
+            setup_component(cls)
+
+        assert isinstance(excinfo.value.__cause__, ValueError)
+
+    @pytest.mark.parametrize("cls", ALL_CLASSES)
     def test_invalid_init_type_raises(self, cls):
         with pytest.raises(ConfigValidationError, match="init"):
             setup_component(cls, init="not_an_init_type")

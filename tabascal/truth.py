@@ -70,10 +70,11 @@ def available_truth(config) -> Dict[str, bool]:
         xds = xr.open_zarr(path)
     except Exception:
         return flags
-    flags["vis_ast"] = _first_present(xds, _VIS_AST_VARS) is not None
-    flags["vis_rfi"] = _first_present(xds, _VIS_RFI_VARS) is not None
-    flags["gains"] = _first_present(xds, _GAINS_VARS) is not None
-    flags["rfi_A"] = _first_present(xds, _RFI_A_VARS) is not None
+    with xds:
+        flags["vis_ast"] = _first_present(xds, _VIS_AST_VARS) is not None
+        flags["vis_rfi"] = _first_present(xds, _VIS_RFI_VARS) is not None
+        flags["gains"] = _first_present(xds, _GAINS_VARS) is not None
+        flags["rfi_A"] = _first_present(xds, _RFI_A_VARS) is not None
     return flags
 
 
@@ -163,8 +164,8 @@ def read_true_vis_ast(zarr_path: str, data_col: Optional[str] = None) -> np.ndar
     matching the existing init-at-truth behaviour. ``data_col=None`` always returns the
     actual simulated truth, which is what evaluation/plotting wants.
     """
-    xds = xr.open_zarr(zarr_path)
-    vis_ast = _read_vis(xds, _first_present(xds, _VIS_AST_VARS) or "vis_ast")
+    with xr.open_zarr(zarr_path) as xds:
+        vis_ast = _read_vis(xds, _first_present(xds, _VIS_AST_VARS) or "vis_ast")
     if data_col is not None and not get_observation_data_type(data_col)["ast"]:
         return np.zeros_like(vis_ast)
     return vis_ast
@@ -172,8 +173,8 @@ def read_true_vis_ast(zarr_path: str, data_col: Optional[str] = None) -> np.ndar
 
 def read_true_vis_rfi(zarr_path: str, data_col: Optional[str] = None) -> np.ndarray:
     """Read the true RFI visibilities as ``(n_bl, n_freq, n_time)``."""
-    xds = xr.open_zarr(zarr_path)
-    vis_rfi = _read_vis(xds, _first_present(xds, _VIS_RFI_VARS) or "vis_rfi")
+    with xr.open_zarr(zarr_path) as xds:
+        vis_rfi = _read_vis(xds, _first_present(xds, _VIS_RFI_VARS) or "vis_rfi")
     if data_col is not None and not get_observation_data_type(data_col)["rfi"]:
         return np.zeros_like(vis_rfi)
     return vis_rfi
@@ -181,11 +182,11 @@ def read_true_vis_rfi(zarr_path: str, data_col: Optional[str] = None) -> np.ndar
 
 def read_true_gains(zarr_path: str) -> Optional[np.ndarray]:
     """Read the true gains as ``(n_ant, n_freq, n_time)`` if present, else ``None``."""
-    xds = xr.open_zarr(zarr_path)
-    var = _first_present(xds, _GAINS_VARS)
-    if var is None:
-        return None
-    return _read_cube(xds, var)
+    with xr.open_zarr(zarr_path) as xds:
+        var = _first_present(xds, _GAINS_VARS)
+        if var is None:
+            return None
+        return _read_cube(xds, var)
 
 
 def load_truth(tab_config) -> Dict[str, np.ndarray]:

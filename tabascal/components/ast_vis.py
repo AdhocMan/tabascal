@@ -281,7 +281,7 @@ class GPVisAst(Component):
             self._validate_dimensions()
 
         except Exception as e:
-            raise RuntimeError(f"GPVisAst setup failed: {e}")
+            raise RuntimeError(f"GPVisAst setup failed: {e}") from e
 
     def resolved_options(self) -> dict[str, Any]:
         """Record the concrete ``time_pad_factor`` resolved from ``'auto'``."""
@@ -1023,7 +1023,7 @@ class DiscreteSkyVis(Component):
 
             self._set_outputs()
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def build_constants(self):
         return {

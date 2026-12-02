@@ -179,7 +179,7 @@ class UnitaryGains(Component):
             self._set_outputs()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def _set_outputs(self):
 
@@ -559,7 +559,7 @@ class ConstGains(Component):
             self._validate_dimensions()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def _resolve_fix_flux_scale(self, fix_flux_scale: bool, components: List[str]) -> bool:
         """Whether the zero-sum log-amplitude constraint is kept.

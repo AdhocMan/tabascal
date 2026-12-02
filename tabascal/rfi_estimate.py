@@ -3676,13 +3676,13 @@ def extract_light_curves_from_zarr(
 
     norad_ids, records = _resolve_records(norad_ids, times_jd, extra_orbit_dir)
 
-    xds = xr.open_zarr(zarr_path)
-    _check_zarr_identity(
-        xds, zarr_path, len(np.asarray(ms["a1"])), ms["times_mjd"], corr
-    )
-    model = _model_on_ms_channels(
-        xds, ms["freqs"], zarr_path, ms.get("chan_widths")
-    )
+    with xr.open_zarr(zarr_path) as xds:
+        _check_zarr_identity(
+            xds, zarr_path, len(np.asarray(ms["a1"])), ms["times_mjd"], corr
+        )
+        model = _model_on_ms_channels(
+            xds, ms["freqs"], zarr_path, ms.get("chan_widths")
+        )
     residual = np.asarray(ms["vis_obs"]) - model
 
     label = f"{data_col} - {os.path.basename(str(zarr_path).rstrip('/'))}"

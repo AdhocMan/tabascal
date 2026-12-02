@@ -545,228 +545,228 @@ def write_results_ms(
     # same way read_ms reads it so the two cannot disagree about the grid.
     xds_list, column_keywords = xds_from_ms(ms_path, column_keywords=True, **ms_row_chunks(row_chunk))
     xds_ms = xds_list[0]
-    xds_tab = xr.open_zarr(results_zarr_path)
+    with xr.open_zarr(results_zarr_path) as xds_tab:
 
-    dims = ["row", "chan", "corr"]
-    chunks = {k: v for k, v in xds_ms.chunks.items() if k in dims}
+        dims = ["row", "chan", "corr"]
+        chunks = {k: v for k, v in xds_ms.chunks.items() if k in dims}
 
-    # The results live on a length-1 correlation axis until they are placed on
-    # the MS's, so they must not be chunked with the MS's correlation chunk.
-    fit_chunks = {k: v for k, v in chunks.items() if k != "corr"}
+        # The results live on a length-1 correlation axis until they are placed on
+        # the MS's, so they must not be chunked with the MS's correlation chunk.
+        fit_chunks = {k: v for k, v in chunks.items() if k != "corr"}
 
-    if xds_tab.ast_vis.data.ndim != 4:
-        raise ValueError(
-            f"ast_vis has {xds_tab.ast_vis.data.ndim} dimensions; expected 4, "
-            "(sample, bl, freq, time)."
-        )
-
-    n_sample, n_bl, n_freq, n_time = xds_tab.ast_vis.data.shape
-    n_corr = xds_ms.sizes["corr"]
-
-    # The polarization setup this partition actually uses, which need not be
-    # row 0 of POLARIZATION -- resolved the way read_ms resolves it.
-    corr_idx = fitted_correlation(
-        ms_path,
-        xds_tab.attrs.get("corr"),
-        corr,
-        n_corr,
-        partition_polarization(ms_path, xds_ms),
-    )
-    corr_key, corr_record = _provenance(
-        results_zarr_path,
-        corr_idx,
-        corr if corr is not None else xds_tab.attrs.get("corr"),
-        data_col,
-    )
-
-    # Derived and validated in one place, shared with the reader. Before any
-    # column is built: a zarr from a different MS otherwise surfaces as a dask
-    # "chunks do not add up to shape" error from the first reshape.
-    layout = ms_layout(xds_ms)
-    a1, a2 = layout.a1, layout.a2
-
-    # The MS's layout is the MS's business; whether the results describe *this*
-    # MS is the writer's.
-    if layout.n_bl != n_bl:
-        raise ValueError(
-            f"The results hold {n_bl} baselines but the MS has {layout.n_bl} "
-            f"({layout.n_time * layout.n_bl} rows over {layout.n_time} "
-            "timesteps). The results zarr does not belong to this measurement "
-            "set, or an antenna was dropped between the run and the write."
-        )
-
-    # A run narrowed with data.freq_hz is a valid run whose results simply do not
-    # span the MS. Which channels it holds is not the missing piece -- the zarr's
-    # freq coordinate records them, since write_results_xds stores the run's own
-    # tab_config.freqs. What is missing is here: nothing below maps a partial
-    # band onto the MS's channel axis, and every column is built for the whole
-    # of it. Refused until it does, rather than reshaped against the full band.
-    if int(xds_ms.sizes["chan"]) != n_freq:
-        raise ValueError(
-            f"The results hold {n_freq} channels but the MS has "
-            f"{int(xds_ms.sizes['chan'])}. A run narrowed with data.freq_hz covers "
-            "part of the band, and this writer does not yet use the results' "
-            "freq coordinate to place a partial band on the MS's channels, so "
-            "exporting one to a full-band measurement set is not yet supported."
-        )
-
-    ast_vis = xds_tab.ast_vis.data.astype(np.complex64)
-    rfi_vis = xds_tab.rfi_vis.data.astype(np.complex64)
-
-    vis_ast = _to_ms_column(ast_vis.mean(axis=0), dims, fit_chunks, n_freq)
-    vis_rfi = _to_ms_column(rfi_vis.mean(axis=0), dims, fit_chunks, n_freq)
-
-    gains, bad = unit_bad_gains(xds_tab.gains.data.astype(np.complex64))
-    n_bad, bad_ants = count_substituted(bad, ant_axis=1)
-
-    gains_bl_s = baseline_gains(gains, a1, a2, ant_axis=1)
-
-    # Guarded again after the reduction: per-sample gains that are all finite
-    # and non-zero can still average to zero, and it is the mean that the data
-    # is divided by.
-    gains_bl_mean, bad_bl_mean = unit_bad_gains(gains_bl_s.mean(axis=0))
-    n_bad_bl = count_substituted(bad_bl_mean)
-
-    gains_bl = _to_ms_column(gains_bl_mean, dims, fit_chunks, n_freq)
-
-    # The external calibration data.gain_table divided out at read time; the MS's
-    # data_col is still raw, so it is re-derived on this observation's own grid
-    # and removed together with the fitted gains.
-    gains_ext = _external_gains_column(
-        ms_path, xds_ms, layout, column_keywords, gain_table, dims, fit_chunks,
-        n_freq,
-    )
-
-    # The one divisor the whole frame is defined by. Not separately guarded
-    # against a product that underflows to zero in complex64: both factors are
-    # finite and non-zero by construction, and a composed gain that cannot be
-    # held in the MS's own precision is a failed calibration rather than a dead
-    # antenna -- the same line the overflow case is on.
-    gains_tot = gains_bl if gains_ext is None else gains_ext * gains_bl
-
-    vis_obs = xds_ms[data_col]
-
-    # Sliced by position rather than with .isel so no correlation coordinate can
-    # come along and misalign the arithmetic below.
-    vis_obs_fit = xr.DataArray(
-        vis_obs.data[:, :, corr_idx : corr_idx + 1], dims=dims
-    ).chunk(fit_chunks)
-
-    vis_cal = vis_obs_fit / gains_tot
-
-    residuals = calibrated_residuals(vis_cal, vis_ast, vis_rfi)
-
-    weight = _weight_column(
-        xds_ms, gains_tot, layout, n_freq, corr_idx, dims, fit_chunks
-    )
-
-    def column(name, col, fill, col_dims=None):
-        """One result placed on the MS's correlation axis, ready to assign.
-
-        The other correlations keep the MS's values where the column exists, and
-        take ``fill`` only where it does not.
-        """
-
-        col_dims = dims if col_dims is None else col_dims
-
-        if name in xds_ms:
-            fill = xds_ms[name].data
-
-        return xr.DataArray(
-            into_corr(col.data, corr_idx, n_corr, fill), dims=col_dims
-        ).chunk({k: v for k, v in chunks.items() if k in col_dims})
-
-    # A new column starts as CASA starts one: CORRECTED_DATA (and the residuals
-    # that live in its frame) as a copy of the data, the models at zero.
-    passthrough = vis_obs.data
-
-    if "CORRECTED_DATA" in xds_ms and not _is_tabascal_corr(
-        column_keywords, "CORRECTED_DATA", corr_key
-    ):
-        warnings.warn(
-            f"Replacing correlation {corr_idx} of CORRECTED_DATA in {ms_path}, "
-            "which tabascal did not write, and the WEIGHT and WEIGHT_SPECTRUM "
-            "that describe it. Another pipeline's calibration of that "
-            "correlation is lost; it can be rebuilt from the raw data and its "
-            "gain tables.",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-
-    results = {
-        "CORRECTED_DATA": column("CORRECTED_DATA", vis_cal, passthrough),
-        "TAB_AST_DATA": column("TAB_AST_DATA", vis_ast, 0),
-        "TAB_RFI_DATA": column("TAB_RFI_DATA", vis_rfi, 0),
-        "TAB_AST_RES": column("TAB_AST_RES", residuals["ast"], passthrough),
-        "TAB_RFI_RES": column("TAB_RFI_RES", residuals["rfi"], passthrough),
-        "TAB_RES_DATA": column("TAB_RES_DATA", residuals["total"], passthrough),
-    }
-
-    if weight is not None:
-        # A new WEIGHT_SPECTRUM starts as CASA starts one, WEIGHT spread over
-        # the channels; WEIGHT itself is a required column. Cast once, on the
-        # way into the column.
-        weight_fill = (
-            xds_ms.WEIGHT.data[:, None, :] if "WEIGHT" in xds_ms else np.float32(0)
-        )
-        results["WEIGHT_SPECTRUM"] = column(
-            "WEIGHT_SPECTRUM", weight.astype(np.float32), weight_fill
-        )
-        results["WEIGHT"] = column(
-            "WEIGHT",
-            weight.mean(dim="chan").astype(np.float32),
-            np.float32(0),
-            col_dims=["row", "corr"],
-        )
-
-    xds_ms = xds_ms.assign(**results)
-    cols = list(results)
-
-    # Jy on the visibility columns. The weight columns are standard ones and are
-    # left with whatever units the MS gives them.
-    col_keywords = {
-        col: {
-            PROVENANCE_KEYWORD: _with_provenance(
-                column_keywords, col, corr_key, corr_record
+        if xds_tab.ast_vis.data.ndim != 4:
+            raise ValueError(
+                f"ast_vis has {xds_tab.ast_vis.data.ndim} dimensions; expected 4, "
+                "(sample, bl, freq, time)."
             )
-        }
-        for col in cols
-    }
-    for col in RESULT_COLUMNS:
-        col_keywords[col]["UNIT"] = "Jy"
 
-    print(f"Writing tabascal results to {cols} columns in MS file.")
+        n_sample, n_bl, n_freq, n_time = xds_tab.ast_vis.data.shape
+        n_corr = xds_ms.sizes["corr"]
 
-    # One compute for the write and for the warning counts, so the warnings
-    # follow the write: the substitution is the designed behaviour and the
-    # warning a report of it, not a precondition. Warning first would cost a
-    # second pass over the mask graph. The masks feed the
-    # columns, so evaluating everything in one graph runs them once, chunk by
-    # chunk, and nothing full-size is ever held in memory for the warnings.
-    n_bad, bad_ants, n_bad_bl, _ = dask.compute(
-        n_bad,
-        bad_ants,
-        n_bad_bl,
-        xds_to_table([xds_ms], ms_path, cols, column_keywords=col_keywords),
-    )
-
-    try:
-        warn_bad_gains(n_bad, bad.size, bad_ants)
-        warn_bad_baseline_gains(n_bad_bl, bad_bl_mean.size)
-    finally:
-        # The same calibration these columns were divided by, as a table standard
-        # tooling can apply. Last, and additive -- but in a finally, because the
-        # two warnings above can *raise*: a process filtering RuntimeWarning to an
-        # error stops on them, and the columns are already written by then. The
-        # export would be skipped with the previous run's table still beside the
-        # new results, under the current name, describing gains that are no longer
-        # there -- the stale calibration this export goes to some length to avoid
-        # anywhere else. It contains its own failures (see _emit_gain_caltable),
-        # and a warning it raises under such a filter arrives chained to the one
-        # that was already propagating rather than replacing it.
-        _emit_gain_caltable(
-            ms_path, results_zarr_path, gain_table, out_path=caltable_path
+        # The polarization setup this partition actually uses, which need not be
+        # row 0 of POLARIZATION -- resolved the way read_ms resolves it.
+        corr_idx = fitted_correlation(
+            ms_path,
+            xds_tab.attrs.get("corr"),
+            corr,
+            n_corr,
+            partition_polarization(ms_path, xds_ms),
         )
+        corr_key, corr_record = _provenance(
+            results_zarr_path,
+            corr_idx,
+            corr if corr is not None else xds_tab.attrs.get("corr"),
+            data_col,
+        )
+
+        # Derived and validated in one place, shared with the reader. Before any
+        # column is built: a zarr from a different MS otherwise surfaces as a dask
+        # "chunks do not add up to shape" error from the first reshape.
+        layout = ms_layout(xds_ms)
+        a1, a2 = layout.a1, layout.a2
+
+        # The MS's layout is the MS's business; whether the results describe *this*
+        # MS is the writer's.
+        if layout.n_bl != n_bl:
+            raise ValueError(
+                f"The results hold {n_bl} baselines but the MS has {layout.n_bl} "
+                f"({layout.n_time * layout.n_bl} rows over {layout.n_time} "
+                "timesteps). The results zarr does not belong to this measurement "
+                "set, or an antenna was dropped between the run and the write."
+            )
+
+        # A run narrowed with data.freq_hz is a valid run whose results simply do not
+        # span the MS. Which channels it holds is not the missing piece -- the zarr's
+        # freq coordinate records them, since write_results_xds stores the run's own
+        # tab_config.freqs. What is missing is here: nothing below maps a partial
+        # band onto the MS's channel axis, and every column is built for the whole
+        # of it. Refused until it does, rather than reshaped against the full band.
+        if int(xds_ms.sizes["chan"]) != n_freq:
+            raise ValueError(
+                f"The results hold {n_freq} channels but the MS has "
+                f"{int(xds_ms.sizes['chan'])}. A run narrowed with data.freq_hz covers "
+                "part of the band, and this writer does not yet use the results' "
+                "freq coordinate to place a partial band on the MS's channels, so "
+                "exporting one to a full-band measurement set is not yet supported."
+            )
+
+        ast_vis = xds_tab.ast_vis.data.astype(np.complex64)
+        rfi_vis = xds_tab.rfi_vis.data.astype(np.complex64)
+
+        vis_ast = _to_ms_column(ast_vis.mean(axis=0), dims, fit_chunks, n_freq)
+        vis_rfi = _to_ms_column(rfi_vis.mean(axis=0), dims, fit_chunks, n_freq)
+
+        gains, bad = unit_bad_gains(xds_tab.gains.data.astype(np.complex64))
+        n_bad, bad_ants = count_substituted(bad, ant_axis=1)
+
+        gains_bl_s = baseline_gains(gains, a1, a2, ant_axis=1)
+
+        # Guarded again after the reduction: per-sample gains that are all finite
+        # and non-zero can still average to zero, and it is the mean that the data
+        # is divided by.
+        gains_bl_mean, bad_bl_mean = unit_bad_gains(gains_bl_s.mean(axis=0))
+        n_bad_bl = count_substituted(bad_bl_mean)
+
+        gains_bl = _to_ms_column(gains_bl_mean, dims, fit_chunks, n_freq)
+
+        # The external calibration data.gain_table divided out at read time; the MS's
+        # data_col is still raw, so it is re-derived on this observation's own grid
+        # and removed together with the fitted gains.
+        gains_ext = _external_gains_column(
+            ms_path, xds_ms, layout, column_keywords, gain_table, dims, fit_chunks,
+            n_freq,
+        )
+
+        # The one divisor the whole frame is defined by. Not separately guarded
+        # against a product that underflows to zero in complex64: both factors are
+        # finite and non-zero by construction, and a composed gain that cannot be
+        # held in the MS's own precision is a failed calibration rather than a dead
+        # antenna -- the same line the overflow case is on.
+        gains_tot = gains_bl if gains_ext is None else gains_ext * gains_bl
+
+        vis_obs = xds_ms[data_col]
+
+        # Sliced by position rather than with .isel so no correlation coordinate can
+        # come along and misalign the arithmetic below.
+        vis_obs_fit = xr.DataArray(
+            vis_obs.data[:, :, corr_idx : corr_idx + 1], dims=dims
+        ).chunk(fit_chunks)
+
+        vis_cal = vis_obs_fit / gains_tot
+
+        residuals = calibrated_residuals(vis_cal, vis_ast, vis_rfi)
+
+        weight = _weight_column(
+            xds_ms, gains_tot, layout, n_freq, corr_idx, dims, fit_chunks
+        )
+
+        def column(name, col, fill, col_dims=None):
+            """One result placed on the MS's correlation axis, ready to assign.
+
+            The other correlations keep the MS's values where the column exists, and
+            take ``fill`` only where it does not.
+            """
+
+            col_dims = dims if col_dims is None else col_dims
+
+            if name in xds_ms:
+                fill = xds_ms[name].data
+
+            return xr.DataArray(
+                into_corr(col.data, corr_idx, n_corr, fill), dims=col_dims
+            ).chunk({k: v for k, v in chunks.items() if k in col_dims})
+
+        # A new column starts as CASA starts one: CORRECTED_DATA (and the residuals
+        # that live in its frame) as a copy of the data, the models at zero.
+        passthrough = vis_obs.data
+
+        if "CORRECTED_DATA" in xds_ms and not _is_tabascal_corr(
+            column_keywords, "CORRECTED_DATA", corr_key
+        ):
+            warnings.warn(
+                f"Replacing correlation {corr_idx} of CORRECTED_DATA in {ms_path}, "
+                "which tabascal did not write, and the WEIGHT and WEIGHT_SPECTRUM "
+                "that describe it. Another pipeline's calibration of that "
+                "correlation is lost; it can be rebuilt from the raw data and its "
+                "gain tables.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+
+        results = {
+            "CORRECTED_DATA": column("CORRECTED_DATA", vis_cal, passthrough),
+            "TAB_AST_DATA": column("TAB_AST_DATA", vis_ast, 0),
+            "TAB_RFI_DATA": column("TAB_RFI_DATA", vis_rfi, 0),
+            "TAB_AST_RES": column("TAB_AST_RES", residuals["ast"], passthrough),
+            "TAB_RFI_RES": column("TAB_RFI_RES", residuals["rfi"], passthrough),
+            "TAB_RES_DATA": column("TAB_RES_DATA", residuals["total"], passthrough),
+        }
+
+        if weight is not None:
+            # A new WEIGHT_SPECTRUM starts as CASA starts one, WEIGHT spread over
+            # the channels; WEIGHT itself is a required column. Cast once, on the
+            # way into the column.
+            weight_fill = (
+                xds_ms.WEIGHT.data[:, None, :] if "WEIGHT" in xds_ms else np.float32(0)
+            )
+            results["WEIGHT_SPECTRUM"] = column(
+                "WEIGHT_SPECTRUM", weight.astype(np.float32), weight_fill
+            )
+            results["WEIGHT"] = column(
+                "WEIGHT",
+                weight.mean(dim="chan").astype(np.float32),
+                np.float32(0),
+                col_dims=["row", "corr"],
+            )
+
+        xds_ms = xds_ms.assign(**results)
+        cols = list(results)
+
+        # Jy on the visibility columns. The weight columns are standard ones and are
+        # left with whatever units the MS gives them.
+        col_keywords = {
+            col: {
+                PROVENANCE_KEYWORD: _with_provenance(
+                    column_keywords, col, corr_key, corr_record
+                )
+            }
+            for col in cols
+        }
+        for col in RESULT_COLUMNS:
+            col_keywords[col]["UNIT"] = "Jy"
+
+        print(f"Writing tabascal results to {cols} columns in MS file.")
+
+        # One compute for the write and for the warning counts, so the warnings
+        # follow the write: the substitution is the designed behaviour and the
+        # warning a report of it, not a precondition. Warning first would cost a
+        # second pass over the mask graph. The masks feed the
+        # columns, so evaluating everything in one graph runs them once, chunk by
+        # chunk, and nothing full-size is ever held in memory for the warnings.
+        n_bad, bad_ants, n_bad_bl, _ = dask.compute(
+            n_bad,
+            bad_ants,
+            n_bad_bl,
+            xds_to_table([xds_ms], ms_path, cols, column_keywords=col_keywords),
+        )
+
+        try:
+            warn_bad_gains(n_bad, bad.size, bad_ants)
+            warn_bad_baseline_gains(n_bad_bl, bad_bl_mean.size)
+        finally:
+            # The same calibration these columns were divided by, as a table standard
+            # tooling can apply. Last, and additive -- but in a finally, because the
+            # two warnings above can *raise*: a process filtering RuntimeWarning to an
+            # error stops on them, and the columns are already written by then. The
+            # export would be skipped with the previous run's table still beside the
+            # new results, under the current name, describing gains that are no longer
+            # there -- the stale calibration this export goes to some length to avoid
+            # anywhere else. It contains its own failures (see _emit_gain_caltable),
+            # and a warning it raises under such a filter arrives chained to the one
+            # that was already propagating rather than replacing it.
+            _emit_gain_caltable(
+                ms_path, results_zarr_path, gain_table, out_path=caltable_path
+            )
 
 
 #: Extension of the calibration table written beside a results zarr. CASA's own
@@ -1555,146 +1555,146 @@ def write_per_sat_rfi_ms(
 
     xds_list, column_keywords = xds_from_ms(ms_path, column_keywords=True)
     xds_ms = xds_list[0]
-    xds_tab = xr.open_zarr(results_zarr_path)
+    with xr.open_zarr(results_zarr_path) as xds_tab:
 
-    src, norad_ids = per_sat_sources(xds_tab, results_zarr_path)
-    _, n_src, n_bl, n_freq, n_time = src.shape
+        src, norad_ids = per_sat_sources(xds_tab, results_zarr_path)
+        _, n_src, n_bl, n_freq, n_time = src.shape
 
-    n_corr = xds_ms.sizes["corr"]
+        n_corr = xds_ms.sizes["corr"]
 
-    corr_idx = fitted_correlation(
-        ms_path,
-        xds_tab.attrs.get("corr"),
-        corr,
-        n_corr,
-        partition_polarization(ms_path, xds_ms),
-    )
-
-    # Validated before any column is built, for the same reason write_results_ms
-    # validates there: a zarr from another MS otherwise surfaces as a dask
-    # "chunks do not add up to shape" error from the first reshape.
-    layout = ms_layout(xds_ms)
-
-    if layout.n_bl != n_bl:
-        raise ValueError(
-            f"The results hold {n_bl} baselines but the MS has {layout.n_bl} "
-            f"({layout.n_time * layout.n_bl} rows over {layout.n_time} "
-            "timesteps). The results zarr does not belong to this measurement "
-            "set, or an antenna was dropped between the run and the write."
+        corr_idx = fitted_correlation(
+            ms_path,
+            xds_tab.attrs.get("corr"),
+            corr,
+            n_corr,
+            partition_polarization(ms_path, xds_ms),
         )
 
-    if layout.n_time != n_time:
-        raise ValueError(
-            f"The results hold {n_time} timesteps but the MS has "
-            f"{layout.n_time}. The results zarr does not belong to this "
-            "measurement set."
+        # Validated before any column is built, for the same reason write_results_ms
+        # validates there: a zarr from another MS otherwise surfaces as a dask
+        # "chunks do not add up to shape" error from the first reshape.
+        layout = ms_layout(xds_ms)
+
+        if layout.n_bl != n_bl:
+            raise ValueError(
+                f"The results hold {n_bl} baselines but the MS has {layout.n_bl} "
+                f"({layout.n_time * layout.n_bl} rows over {layout.n_time} "
+                "timesteps). The results zarr does not belong to this measurement "
+                "set, or an antenna was dropped between the run and the write."
+            )
+
+        if layout.n_time != n_time:
+            raise ValueError(
+                f"The results hold {n_time} timesteps but the MS has "
+                f"{layout.n_time}. The results zarr does not belong to this "
+                "measurement set."
+            )
+
+        if int(xds_ms.sizes["chan"]) != n_freq:
+            raise ValueError(
+                f"The results hold {n_freq} channels but the MS has "
+                f"{int(xds_ms.sizes['chan'])}. A run narrowed with data.freq_hz covers "
+                "part of the band, and there is nothing here that says which part, "
+                "so the columns cannot be placed."
+            )
+
+        cols = [f"{prefix}{nid}" for nid in norad_ids]
+
+        if len(set(cols)) != n_src:
+            repeated = sorted({nid for nid in norad_ids if norad_ids.count(nid) > 1})
+            raise ValueError(
+                f"The results hold more than one source per NORAD id {repeated}, "
+                f"which would write one {prefix}<id> column per pair of sources "
+                "instead of one per source -- the later source silently replacing "
+                "the earlier. Fit each satellite once."
+            )
+
+        corr_key, corr_record = _provenance(
+            results_zarr_path,
+            corr_idx,
+            corr if corr is not None else xds_tab.attrs.get("corr"),
+            data_col,
         )
 
-    if int(xds_ms.sizes["chan"]) != n_freq:
-        raise ValueError(
-            f"The results hold {n_freq} channels but the MS has "
-            f"{int(xds_ms.sizes['chan'])}. A run narrowed with data.freq_hz covers "
-            "part of the band, and there is nothing here that says which part, "
-            "so the columns cannot be placed."
-        )
-
-    cols = [f"{prefix}{nid}" for nid in norad_ids]
-
-    if len(set(cols)) != n_src:
-        repeated = sorted({nid for nid in norad_ids if norad_ids.count(nid) > 1})
-        raise ValueError(
-            f"The results hold more than one source per NORAD id {repeated}, "
-            f"which would write one {prefix}<id> column per pair of sources "
-            "instead of one per source -- the later source silently replacing "
-            "the earlier. Fit each satellite once."
-        )
-
-    corr_key, corr_record = _provenance(
-        results_zarr_path,
-        corr_idx,
-        corr if corr is not None else xds_tab.attrs.get("corr"),
-        data_col,
-    )
-
-    pattern = _per_sat_column(prefix)
-    earlier = [
-        c for c in xds_ms.data_vars if pattern.fullmatch(c) and c not in cols
-    ]
-    untracked = [c for c in earlier if PROVENANCE_KEYWORD not in column_keywords.get(c, {})]
-    stale = [c for c in earlier if _is_tabascal_corr(column_keywords, c, corr_key)]
-    stale_keywords = {
-        c: _with_provenance(column_keywords, c, corr_key, None) for c in stale
-    }
-    # A column with no correlation left is removed rather than zeroed.
-    emptied = [c for c in stale if not stale_keywords[c]]
-    stale = [c for c in stale if stale_keywords[c]]
-
-    if untracked:
-        warnings.warn(
-            f"{ms_path} holds {untracked}, which look like per-satellite columns "
-            "from an export that recorded no provenance. Nothing says which run "
-            "or correlation they describe, so they are left as they are; remove "
-            "them if they are stale.",
-            RuntimeWarning,
-            stacklevel=2,
-        )
-
-    dims = ["row", "chan", "corr"]
-    chunks = {k: v for k, v in xds_ms.chunks.items() if k in dims}
-    # The results live on a length-1 correlation axis until into_corr places
-    # them on the MS's, so they must not carry the MS's correlation chunk.
-    fit_chunks = {k: v for k, v in chunks.items() if k != "corr"}
-
-    def placed(col, vis):
-        """``vis`` on the fitted correlation, the MS's values on the others."""
-
-        fill = xds_ms[col].data if col in xds_ms else 0
-        return xr.DataArray(
-            into_corr(vis.data, corr_idx, n_corr, fill), dims=dims
-        ).chunk(chunks)
-
-    # Cast first and averaged afterwards, which is the order write_results_ms
-    # forms TAB_RFI_DATA in. Averaging first would leave the two sides of the
-    # sum-back rounding at different points and a multi-sample run's columns
-    # would no longer add up to the column they decompose.
-    src = src.astype(np.complex64).mean(axis=0)
-
-    for i, col in enumerate(cols):
-        vis = _to_ms_column(src[i], dims, fit_chunks, n_freq)
-        xds_ms = xds_ms.assign(**{col: placed(col, vis)})
-
-    for col in stale:
-        xds_ms = xds_ms.assign(
-            **{col: placed(col, xr.zeros_like(vis, dtype=xds_ms[col].dtype))}
-        )
-
-    col_keywords = {
-        col: {
-            "UNIT": "Jy",
-            PROVENANCE_KEYWORD: _with_provenance(
-                column_keywords, col, corr_key, corr_record
-            ),
+        pattern = _per_sat_column(prefix)
+        earlier = [
+            c for c in xds_ms.data_vars if pattern.fullmatch(c) and c not in cols
+        ]
+        untracked = [c for c in earlier if PROVENANCE_KEYWORD not in column_keywords.get(c, {})]
+        stale = [c for c in earlier if _is_tabascal_corr(column_keywords, c, corr_key)]
+        stale_keywords = {
+            c: _with_provenance(column_keywords, c, corr_key, None) for c in stale
         }
-        for col in cols
-    }
-    col_keywords.update(
-        {col: {PROVENANCE_KEYWORD: stale_keywords[col]} for col in stale}
-    )
+        # A column with no correlation left is removed rather than zeroed.
+        emptied = [c for c in stale if not stale_keywords[c]]
+        stale = [c for c in stale if stale_keywords[c]]
 
-    print(f"Writing per-satellite RFI predictions to {cols} columns in MS file.")
+        if untracked:
+            warnings.warn(
+                f"{ms_path} holds {untracked}, which look like per-satellite columns "
+                "from an export that recorded no provenance. Nothing says which run "
+                "or correlation they describe, so they are left as they are; remove "
+                "them if they are stale.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
 
-    if stale:
-        print(f"Zeroing correlation {corr_idx} of stale columns {stale}.")
+        dims = ["row", "chan", "corr"]
+        chunks = {k: v for k, v in xds_ms.chunks.items() if k in dims}
+        # The results live on a length-1 correlation axis until into_corr places
+        # them on the MS's, so they must not carry the MS's correlation chunk.
+        fit_chunks = {k: v for k, v in chunks.items() if k != "corr"}
 
-    # One fused compute for every column, as the results writer does: the
-    # sources share the read of the zarr and the MS's row layout.
-    dask.compute(
-        xds_to_table([xds_ms], ms_path, cols + stale, column_keywords=col_keywords)
-    )
+        def placed(col, vis):
+            """``vis`` on the fitted correlation, the MS's values on the others."""
 
-    if emptied:
-        print(f"Removing stale columns {emptied}, which describe no correlation now.")
-        remove_columns(ms_path, emptied)
+            fill = xds_ms[col].data if col in xds_ms else 0
+            return xr.DataArray(
+                into_corr(vis.data, corr_idx, n_corr, fill), dims=dims
+            ).chunk(chunks)
+
+        # Cast first and averaged afterwards, which is the order write_results_ms
+        # forms TAB_RFI_DATA in. Averaging first would leave the two sides of the
+        # sum-back rounding at different points and a multi-sample run's columns
+        # would no longer add up to the column they decompose.
+        src = src.astype(np.complex64).mean(axis=0)
+
+        for i, col in enumerate(cols):
+            vis = _to_ms_column(src[i], dims, fit_chunks, n_freq)
+            xds_ms = xds_ms.assign(**{col: placed(col, vis)})
+
+        for col in stale:
+            xds_ms = xds_ms.assign(
+                **{col: placed(col, xr.zeros_like(vis, dtype=xds_ms[col].dtype))}
+            )
+
+        col_keywords = {
+            col: {
+                "UNIT": "Jy",
+                PROVENANCE_KEYWORD: _with_provenance(
+                    column_keywords, col, corr_key, corr_record
+                ),
+            }
+            for col in cols
+        }
+        col_keywords.update(
+            {col: {PROVENANCE_KEYWORD: stale_keywords[col]} for col in stale}
+        )
+
+        print(f"Writing per-satellite RFI predictions to {cols} columns in MS file.")
+
+        if stale:
+            print(f"Zeroing correlation {corr_idx} of stale columns {stale}.")
+
+        # One fused compute for every column, as the results writer does: the
+        # sources share the read of the zarr and the MS's row layout.
+        dask.compute(
+            xds_to_table([xds_ms], ms_path, cols + stale, column_keywords=col_keywords)
+        )
+
+        if emptied:
+            print(f"Removing stale columns {emptied}, which describe no correlation now.")
+            remove_columns(ms_path, emptied)
 
 
 @measure_runtime

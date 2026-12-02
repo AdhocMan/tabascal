@@ -126,7 +126,7 @@ perf-test      = { cmd = "reframe -C ci/reframe/settings.py -c ci/reframe/tabasc
 casacore        = "*"
 dask            = "*"
 dask-ms         = "*"
-jax             = ">=0.6.0"
+jax             = ">=0.6.0,!=0.11.2"  # see the segfault note in [project].dependencies
 matplotlib      = "*"
 numpy           = "*"
 numpyro         = "*"

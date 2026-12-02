@@ -170,7 +170,7 @@ class RiemannVisFine(Component):
             self._set_outputs()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def build_set_params(self):
 
@@ -298,7 +298,7 @@ class RiemannVisVariableFine(Component):
             self._set_outputs()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def build_set_params(self):
 
@@ -546,7 +546,7 @@ class AnalyticVis(Component):
             self._set_outputs()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def build_set_params(self):
 

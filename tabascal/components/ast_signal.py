@@ -403,7 +403,7 @@ class FixedDiscreteSky(Component):
 
             self._set_outputs()
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def _warn_beyond_the_horizon(self, rows, phase_centre):
         """Warn about sources more than 90 degrees from the phase centre.

@@ -391,21 +391,22 @@ def read_light_curves(
 
 def read_true_rfi_A(sim_zarr_path: str, data_col: str, times: Array) -> Array:
 
-    xds = xr.open_zarr(sim_zarr_path)
-    interp = lambda _rfi_A: jnp.interp(times, xds.time_fine.data, _rfi_A)
+    with xr.open_zarr(sim_zarr_path) as xds:
+        data_type = get_observation_data_type(data_col)
 
-    data_type = get_observation_data_type(data_col)
+        if not data_type["rfi"]:
+            return jnp.zeros(
+                (xds.tle_sat_src.data[0], xds.n_ant, xds.n_freq, xds.n_time), dtype=complex
+            )
 
-    if data_type["rfi"]: 
+        time_fine = jnp.asarray(xds.time_fine.values)
         # xds.rfi_tle_sat_A is shape (n_rfi, n_time_fine, n_ant, n_freq)
         # rfi_A_fine is shape (n_rfi, n_ant, n_freq, n_time_fine)
         rfi_A_fine = jnp.transpose(jnp.array(xds.rfi_tle_sat_A.data.compute()), (0, 2, 3, 1))
-        # rfi_A is shape (n_rfi, n_ant, n_freq, n_time)
-        rfi_A = vmap(vmap(vmap(interp)))(rfi_A_fine)
 
-        return rfi_A
-    else:
-        return jnp.zeros((xds.tle_sat_src.data[0], xds.n_ant, xds.n_freq, xds.n_time), dtype=complex)
+    interp = lambda _rfi_A: jnp.interp(times, time_fine, _rfi_A)
+    # rfi_A is shape (n_rfi, n_ant, n_freq, n_time)
+    return vmap(vmap(vmap(interp)))(rfi_A_fine)
 
 
 #: What the spectrum is normalised to, per unit of ``rfi_signal.std_jy``.
@@ -1042,7 +1043,7 @@ class ComplexRFIVarAntFine(BaseGPRFI):
             self._validate_dimensions()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def build_set_params(self):
 
@@ -1373,7 +1374,7 @@ class ComplexRFIConstAntFine(BaseGPRFI):
             self._validate_dimensions()
 
         except Exception as e:
-            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}")
+            raise RuntimeError(f"{self.__class__.__name__} setup failed: {e}") from e
 
     def build_set_params(self):
 
