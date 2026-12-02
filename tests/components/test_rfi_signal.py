@@ -35,6 +35,7 @@ from tabascal.components.rfi_signal import (
 )
 from tabascal.fft_gp import latent_to_signal, signal_to_latent
 from tabascal.schema import ConfigValidationError, RFIGPConfig, validate_config
+from tabascal.dist import standard_normal_draw
 from tabascal.seeds import component_key
 
 from .conftest import active_precision, assert_transform_roundtrip, make_constants
@@ -600,6 +601,58 @@ class TestDummySourcesStayDark:
         # Same per-source share regardless of how many dummies were appended.
         assert jnp.allclose(padded.mu_rfi_k[:N_RFI_REAL], unpadded.mu_rfi_k, atol=tol())
 
+    @pytest.mark.parametrize("cls", ALL_CLASSES)
+    @pytest.mark.parametrize("init", ["prior", "zeros", "ones", "sample"])
+    @pytest.mark.parametrize("mean", ["zeros", "data"])
+    def test_padded_rows_of_every_mean_and_init_are_zero(self, cls, init, mean):
+        """Not just the forward: the latents themselves are dark on the dummies.
+
+        A non-zero dummy mean gives a non-zero ``init_rfi_k_base = -mu / sigma``
+        there, and with it a prior term -- and a gradient -- on a source that
+        does not exist.
+        """
+        comp = setup_component(cls, init=init, mean=mean)
+
+        for name in ("mu_rfi_k", "init_rfi_k", "init_rfi_k_base"):
+            latent = getattr(comp, name)
+            assert jnp.all(latent[N_RFI_REAL:] == 0), f"{name} is not dark on the dummies"
+        for name, value in comp.init_params_base.items():
+            assert jnp.all(value[N_RFI_REAL:] == 0), f"{name} is not dark on the dummies"
+
+    @pytest.mark.parametrize("cls", ALL_CLASSES)
+    def test_a_sample_init_does_not_depend_on_the_padding(self, cls):
+        """The real sources start from the same draw however many devices there are."""
+        padded = setup_component(cls, n_rfi=N_RFI, n_rfi_real=N_RFI_REAL, init="sample")
+        unpadded = setup_component(cls, n_rfi=N_RFI_REAL, n_rfi_real=N_RFI_REAL, init="sample")
+
+        assert jnp.allclose(
+            padded.init_rfi_k[:N_RFI_REAL], unpadded.init_rfi_k, atol=tol()
+        )
+
+    def test_the_two_antenna_models_estimate_the_same_amplitude_from_data(self):
+        """VarAnt and ConstAnt split the data over the sources the same way.
+
+        n sources of amplitude A give ``|V| ~ n |A|^2``, so each is
+        ``sqrt(|V| / n)``: the split is inside the square root in both.
+        """
+        var_ant = setup_component(ComplexRFIVarAntFine, mean="data")
+        const_ant = setup_component(ComplexRFIConstAntFine, mean="data")
+
+        for a in range(N_ANT):
+            assert jnp.allclose(
+                var_ant.mu_rfi_k[:N_RFI_REAL, a], const_ant.mu_rfi_k[:N_RFI_REAL, 0], atol=tol()
+            )
+
+    @pytest.mark.parametrize("cls", ALL_CLASSES)
+    def test_the_data_estimate_is_the_square_root_of_the_per_source_share(self, cls):
+        """With |V| = 1 everywhere, each of n sources gets amplitude 1/sqrt(n)."""
+        comp = setup_component(cls, mean="data")
+        expected = comp.signal_to_latent(
+            jnp.full((N_FREQ, N_TIME), 1.0 / np.sqrt(N_RFI_REAL), dtype=comp._latent_dtype)
+        )
+
+        assert jnp.allclose(comp.mu_rfi_k[:N_RFI_REAL], expected, atol=tol())
+
 
 # ---------------------------------------------------------------------------
 # Elevation mask
@@ -909,6 +962,55 @@ class TestFourierScanTransform:
 # ---------------------------------------------------------------------------
 # Class-specific behaviour
 # ---------------------------------------------------------------------------
+
+class TestSampleInit:
+    """``init: sample`` draws from the prior the model fits, at its full width."""
+
+    @pytest.mark.parametrize("cls", ALL_CLASSES)
+    @pytest.mark.parametrize("signal_type", ["complex", "real"])
+    def test_the_base_of_a_sample_is_the_standard_normal_the_model_draws(
+        self, cls, signal_type
+    ):
+        """Each complex part N(0, 1), as ``rfi_k_r_base`` and ``rfi_k_i_base`` are."""
+        comp = setup_component(cls, init="sample", signal_type=signal_type)
+        n_ant_axis = comp.init_rfi_k.shape[1]
+        expected = standard_normal_draw(
+            component_key(comp.seed, comp.seed_tag),
+            (N_RFI_REAL, n_ant_axis, comp.n_k_freq_rfi, comp.n_k_time_rfi),
+            dtype=comp._latent_dtype,
+        )
+
+        assert jnp.allclose(comp.init_rfi_k_base[:N_RFI_REAL], expected, atol=tol())
+
+
+class TestSigmaIsRepresentable:
+    """A std_jy the run's precision cannot hold is refused at setup, by name."""
+
+    @pytest.mark.parametrize("cls", ALL_CLASSES)
+    @pytest.mark.parametrize("bad", [0.0, np.inf, np.nan])
+    def test_a_sigma_that_is_not_finite_and_positive_is_refused(self, cls, bad):
+        comp = setup_component(cls)
+        comp.sigma_rfi_k = comp.sigma_rfi_k.at[..., 0, 0].set(bad)
+
+        with pytest.raises(ValueError, match="rfi_signal.std_jy"):
+            comp._check_sigma_rfi_k()
+
+    @pytest.mark.parametrize("cls", ALL_CLASSES)
+    def test_an_underflowing_std_fails_at_setup_in_single_precision(self, cls):
+        if active_precision() == "double":
+            pytest.skip("1e-50 is representable in double precision")
+        with pytest.raises(RuntimeError, match="rfi_signal.std_jy"):
+            setup_component(cls, std=1e-50)
+
+    @pytest.mark.parametrize("cls", ALL_CLASSES)
+    def test_the_spectrum_shape_does_not_depend_on_std(self, cls):
+        """The spectrum is evaluated at unit amplitude: std only scales sigma."""
+        small = setup_component(cls, std=1e-3)
+        large = setup_component(cls, std=1e3)
+
+        assert small.sigma_rfi_k.shape == large.sigma_rfi_k.shape
+        assert jnp.allclose(small.sigma_rfi_k * np.sqrt(1e6), large.sigma_rfi_k, rtol=1e-4)
+
 
 class TestClassSpecifics:
 

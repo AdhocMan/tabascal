@@ -38,6 +38,15 @@ from tabascal.timing import measure_runtime
 #: "measure it from the observed visibilities rather than making me guess".
 FROM_DATA = "data"
 
+#: The power spectrum is used for its shape alone -- which modes survive
+#: ``cutoff``, and their relative weight -- and the amplitude is applied by
+#: normalising the mode standard deviations to ``std_jy``. This is the ``p0`` the
+#: shape is evaluated with; any positive value gives the same shape and the
+#: same surviving modes, so it is 1. Evaluating it at the configured amplitude
+#: instead would let a ``std_jy`` that is tiny or huge in the working precision
+#: underflow or overflow the spectrum before the normalisation could undo it.
+SHAPE_ONLY = 1.0
+
 
 def rms_vis(vis_obs, keep, key: str, per_baseline: bool):
     """``rms|V|`` over the samples ``keep`` selects, in Jy.
@@ -607,10 +616,9 @@ def pk_cut(
             fix = (
                 "The cutoff is not what is wrong here. Look at the knees and "
                 "the k grid -- a zero or non-finite corr_time, corr_freq or "
-                "fov_deg, or a zero-length baseline, gives 0/0 -- and, on the "
-                "RFI path, at rfi_signal.std_jy / 2, which is the p0 this is scaled by. The "
-                "astronomical spectrum is built at unit amplitude and scaled "
-                "afterwards, so there the amplitude cannot be the cause."
+                "fov_deg, or a zero-length baseline, gives 0/0. Both priors "
+                "build the spectrum at unit amplitude and scale it afterwards, "
+                "so std_jy cannot be the cause."
             )
         elif largest <= 0.0:
             why = (
@@ -619,9 +627,9 @@ def pk_cut(
             )
             fix = (
                 "No cutoff can help: the comparison is strict, so nothing "
-                "clears a threshold of zero. Check the knees, and the variance "
-                "the spectrum is scaled to where the caller supplies one "
-                "(rfi_signal.std_jy) -- an underflow to zero looks like this."
+                "clears a threshold of zero. Check the knees, and the p0 the "
+                "spectrum was evaluated with where the caller supplies its own "
+                "-- an underflow to zero looks like this."
             )
         else:
             why = (

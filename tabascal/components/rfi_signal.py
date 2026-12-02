@@ -2,16 +2,16 @@ import functools
 import warnings
 from abc import abstractmethod
 
-from jax import vmap, random, Array, lax, checkpoint
+from jax import vmap, Array, lax, checkpoint
 import jax.numpy as jnp
 
 from tabascal.components import Component, assert_attr_shape
-from tabascal.dist import standard_normal
+from tabascal.dist import standard_normal, standard_normal_draw
 from tabascal.distributed import sharded_rfi_zeros
 from tabascal.ms import get_observation_data_type
 from tabascal.schema import HALF_BAND, HALF_DURATION, MAX_VIS, RFIGPConfig
 from tabascal.seeds import DEFAULT_SEED, component_key
-from tabascal.fft_gp import FROM_DATA, latent_to_signal_init, latent_to_signal, signal_to_latent_init, signal_to_latent, knee_from_corr_scale, rms_vis
+from tabascal.fft_gp import FROM_DATA, SHAPE_ONLY, latent_to_signal_init, latent_to_signal, signal_to_latent_init, signal_to_latent, knee_from_corr_scale, rms_vis
 from tabascal.time import to_utc_mjd
 from tabascal.timing import measure_runtime
 
@@ -908,6 +908,43 @@ class BaseGPRFI(Component):
         pad = jnp.zeros((n_pad,) + arr.shape[1:], dtype=arr.dtype)
         return jnp.concatenate([arr, pad], axis=0)
 
+    def _check_sigma_rfi_k(self):
+        """Refuse a ``std_jy`` the run's precision cannot represent.
+
+        The config accepts any finite positive ``std_jy``, but the mode standard
+        deviations are built in the run's own precision: a tiny one flushes to
+        zero in float32 and a huge one overflows, and either way the first
+        thing that divides by sigma -- ``inv_transform``, encoding the init --
+        produces non-finite parameters far from the cause. As in
+        :class:`~tabascal.components.ast_vis.GPVisAst`.
+        """
+        finite = bool(jnp.all(jnp.isfinite(self.sigma_rfi_k)))
+        if not finite or bool(jnp.any(self.sigma_rfi_k <= 0)):
+            raise ValueError(
+                f"rfi_signal.std_jy ({self.rfi_std}) is not representable in this "
+                f"run's precision: the mode standard deviations it gives come "
+                f"out {'non-finite' if not finite else 'zero'}. std_jy is a "
+                f"visibility amplitude in Jy, so it should be within a few "
+                f"orders of magnitude of the data; check the units it was set "
+                f"from, or run in double precision."
+            )
+
+    def _sample_init(self, n_ant_axis: int) -> Array:
+        """A draw from the prior for ``init: sample``, dummies left dark.
+
+        Drawn for the real sources only and zero-padded, so a real source's
+        initial value does not depend on how many devices the run is sharded
+        over; and with each complex part N(0, 1), the width the model fits.
+        """
+        base_sample = standard_normal_draw(
+            component_key(self.seed, self.seed_tag),
+            (self.n_rfi_real, n_ant_axis, self.n_k_freq_rfi, self.n_k_time_rfi),
+            dtype=self._latent_dtype,
+        )
+        return self.masked_forward_transform(
+            self._zero_pad_rfi(base_sample), self.sigma_rfi_k, self.mu_rfi_k
+        )
+
     def _true_signal(self, rfi_A: Array) -> Array:
         """A simulated amplitude in this component's signal space.
 
@@ -1108,7 +1145,9 @@ class ComplexRFIVarAntFine(BaseGPRFI):
         dxs = [self.chan_width, self.int_time]
         pad_factors = [self.freq_pad_factor, self.time_pad_factor]
         k0s = knee_from_corr_scale([self.corr_freq, self.corr_time])
-        p0 = self.gp_var #* self.n_time * self.n_freq
+        # Shape only: the amplitude is applied by the normalisation to gp_var
+        # below. See SHAPE_ONLY.
+        p0 = SHAPE_ONLY
         gammas, pk_cutoff = self.gp_cov_params()
 
         self.pk, self.ks, self.pads, self.ss_idxs = latent_to_signal_init(
@@ -1163,14 +1202,18 @@ class ComplexRFIVarAntFine(BaseGPRFI):
 
         self.n_k_freq_rfi, self.n_k_time_rfi = self.pk.shape
         self.sigma_rfi_k = jnp.sqrt(self.pk)[None, None, :, :]
+        self._check_sigma_rfi_k()
 
     def _compute_data_est(self, vis_obs):
 
-        # Split the data estimate over the *real* sources only; padded dummies get a
-        # zero mean so they stay dark.
-        est_rfi_k = self.signal_to_latent(jnp.sqrt(jnp.max(jnp.abs(vis_obs), axis=0)))[None, None, :, :] * jnp.ones((self.n_rfi, self.n_ant, 1, 1)) / self.n_rfi_real
+        # RFI antenna estimate is sqrt of the visibility amplitude on the maximum
+        # baseline, split over the *real* sources only: n sources of amplitude A
+        # give |V| ~ n |A|^2, so the split is inside the sqrt. Padded dummies get
+        # a zero mean so they stay dark.
+        est_rfi_A = jnp.sqrt(jnp.max(jnp.abs(vis_obs / self.n_rfi_real), axis=0))
+        est_rfi_k = self.signal_to_latent(est_rfi_A)[None, None, :, :] * jnp.ones((self.n_rfi, self.n_ant, 1, 1))
 
-        return est_rfi_k
+        return self._mask_dummy_rfi(est_rfi_k)
 
     def _compute_prior_params(self, prior_type, vis_obs, est_path, tab_config=None):
 
@@ -1229,21 +1272,16 @@ class ComplexRFIVarAntFine(BaseGPRFI):
             # zeros_k is shape (1, 1, n_k_freq_rfi, n_k_time_rfi)
             zeros_k = self.signal_to_latent(jnp.zeros((self.n_freq, self.n_time), dtype=self._latent_dtype))[None,None,:,:]
             # init_rfi_k is shape (n_rfi, n_ant, n_k_freq_rfi, n_k_time_rfi)
-            self.init_rfi_k = zeros_k * jnp.ones((self.n_rfi, self.n_ant, 1, 1))
+            self.init_rfi_k = self._mask_dummy_rfi(zeros_k * jnp.ones((self.n_rfi, self.n_ant, 1, 1)))
         elif init_type in ["ones", 1]:
             print("Using ones for rfi_A init")
             # ones_k is shape (1, 1, n_k_freq_rfi, n_k_time_rfi)
             ones_k = self.signal_to_latent(jnp.ones((self.n_freq, self.n_time), dtype=self._latent_dtype))[None,None,:,:]
             # init_rfi_k is shape (n_rfi, n_ant, n_k_freq_rfi, n_k_time_rfi)
-            self.init_rfi_k = ones_k * jnp.ones((self.n_rfi, self.n_ant, 1, 1))
+            self.init_rfi_k = self._mask_dummy_rfi(ones_k * jnp.ones((self.n_rfi, self.n_ant, 1, 1)))
         elif init_type == "sample":
             print("Drawing sample from prior for rfi_A init")
-            base_sample = random.normal(
-                component_key(self.seed, self.seed_tag),
-                (self.n_rfi, self.n_ant, self.n_k_freq_rfi, self.n_k_time_rfi),
-                dtype=self._latent_dtype,
-            )
-            self.init_rfi_k = self.masked_forward_transform(base_sample, self.sigma_rfi_k, self.mu_rfi_k)
+            self.init_rfi_k = self._sample_init(self.n_ant)
         else:
             raise ValueError(f"Provided init type: {init_type} is not valid. Choose from (prior, est, matched-filter, truth, zeros, ones, sample).")
 
@@ -1414,7 +1452,9 @@ class ComplexRFIConstAntFine(BaseGPRFI):
         dxs = [self.chan_width, self.int_time]
         pad_factors = [self.freq_pad_factor, self.time_pad_factor]
         k0s = knee_from_corr_scale([self.corr_freq, self.corr_time])
-        p0 = self.gp_var
+        # Shape only: the amplitude is applied by the normalisation to gp_var
+        # below. See SHAPE_ONLY.
+        p0 = SHAPE_ONLY
         gammas, pk_cutoff = self.gp_cov_params()
 
         self.pk, self.ks, self.pads, self.ss_idxs = latent_to_signal_init(
@@ -1469,6 +1509,7 @@ class ComplexRFIConstAntFine(BaseGPRFI):
 
         self.n_k_freq_rfi, self.n_k_time_rfi = self.pk.shape
         self.sigma_rfi_k = jnp.sqrt(self.pk)[None, None, :, :]
+        self._check_sigma_rfi_k()
 
     def _compute_data_est(self, vis_obs: Array) -> Array:
 
@@ -1481,7 +1522,7 @@ class ComplexRFIConstAntFine(BaseGPRFI):
         # est_rfi_k_A is now shape (n_rfi, 1, n_k_freq_rfi, n_k_time_rfi)
         est_rfi_k_A = est_rfi_k_A[None, None, :, :] * jnp.ones((self.n_rfi, 1, 1, 1))
 
-        return est_rfi_k_A
+        return self._mask_dummy_rfi(est_rfi_k_A)
 
     def _compute_prior_params(self, prior_type, vis_obs, est_path, tab_config=None):
 
@@ -1550,21 +1591,16 @@ class ComplexRFIConstAntFine(BaseGPRFI):
         elif init_type in ["zeros", 0]:
             print("Using zeros for rfi_A init")
             zeros = jnp.zeros((self.n_freq, self.n_time), dtype=self._latent_dtype)
-            self.init_rfi_k = self.signal_to_latent(zeros)[None,None,:,:] * jnp.ones((self.n_rfi, 1, 1, 1))
+            self.init_rfi_k = self._mask_dummy_rfi(self.signal_to_latent(zeros)[None,None,:,:] * jnp.ones((self.n_rfi, 1, 1, 1)))
         elif init_type in ["ones", 1]:
             print("Using ones for rfi_A init")
             ones = jnp.ones((self.n_freq, self.n_time), dtype=self._latent_dtype)
-            self.init_rfi_k = self.signal_to_latent(ones)[None,None,:,:] * jnp.ones((self.n_rfi, 1, 1, 1))
+            self.init_rfi_k = self._mask_dummy_rfi(self.signal_to_latent(ones)[None,None,:,:] * jnp.ones((self.n_rfi, 1, 1, 1)))
         elif init_type == "sample":
             print("Drawing sample from prior for rfi_A init")
             # This variant carries a singleton antenna axis: the latent is shared by
             # every antenna and only broadcast to n_ant inside the forward.
-            base_sample = random.normal(
-                component_key(self.seed, self.seed_tag),
-                (self.n_rfi, 1, self.n_k_freq_rfi, self.n_k_time_rfi),
-                dtype=self._latent_dtype,
-            )
-            self.init_rfi_k = self.masked_forward_transform(base_sample, self.sigma_rfi_k, self.mu_rfi_k)
+            self.init_rfi_k = self._sample_init(1)
         else:
             raise ValueError(f"Provided init type: {init_type} is not valid. Choose from (prior, est, matched-filter, truth, zeros, ones, sample).")
 

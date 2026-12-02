@@ -1,12 +1,12 @@
 from math import ceil, isfinite, sqrt
 from typing import Any, FrozenSet, Literal, Optional, Tuple, Union
 
-from jax import checkpoint, lax, vmap, random
+from jax import checkpoint, lax, vmap
 import jax.numpy as jnp
 from pydantic import Field, field_validator
 
 from tabascal.components import Component, assert_attr_shape
-from tabascal.dist import standard_normal
+from tabascal.dist import standard_normal, standard_normal_draw
 from tabascal.interferometry import fov_to_eff_diameter, max_ast_fringe_rate
 from tabascal.schema import (
     FloatGe1,
@@ -18,7 +18,7 @@ from tabascal.schema import (
     _check_whole_positive_int,
 )
 from tabascal.seeds import DEFAULT_SEED, component_key
-from tabascal.fft_gp import FROM_DATA, latent_to_signal_init, latent_to_signal, latent_to_signal_dft_init, latent_to_signal_dft, signal_to_latent_init, signal_to_latent, knee_from_corr_scale, pow_spec_nd, rms_vis
+from tabascal.fft_gp import FROM_DATA, SHAPE_ONLY, latent_to_signal_init, latent_to_signal, latent_to_signal_dft_init, latent_to_signal_dft, signal_to_latent_init, signal_to_latent, knee_from_corr_scale, pow_spec_nd, rms_vis
 from tabascal.timing import measure_runtime
 from tabascal.truth import read_true_vis_ast
 
@@ -156,12 +156,8 @@ def time_pad_for_fringe_rate(n_time, int_time, fringe_rate):
     return 1.0 + (2 * pad + 1) / n_time if pad else 1.0
 
 
-#: The power spectrum is used for its shape alone -- which modes survive
-#: ``cutoff``, and their relative weight -- and the amplitude is applied by
-#: normalising the mode standard deviations to ``std_jy``. This is the ``p0`` the
-#: shape is evaluated with; any positive value gives the same shape and the
-#: same surviving modes, so it is 1.
-_SHAPE_ONLY = 1.0
+#: See :data:`tabascal.fft_gp.SHAPE_ONLY`.
+_SHAPE_ONLY = SHAPE_ONLY
 
 #: ``sqrt(E|z|^2)`` for the latent :meth:`GPVisAst.build_set_params` draws: a
 #: real and an imaginary standard normal, so the complex latent carries twice
@@ -837,7 +833,9 @@ class GPVisAst(Component):
             self.init_ast_k = self.true_ast_k
         elif init_type == "sample":
             print("Using prior sample for AST init")
-            prior_sample = random.normal(
+            # Real and imaginary parts each N(0, 1), as build_set_params draws
+            # them -- not the circular CN(0, 1) of random.normal(dtype=complex).
+            prior_sample = standard_normal_draw(
                 component_key(self.seed, self.seed_tag),
                 (self.n_bl, self.n_k_freq_ast, self.n_k_time_ast),
                 dtype=complex,

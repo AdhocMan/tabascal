@@ -88,9 +88,14 @@ START = {
 
 
 def sample_draw(seed, tag, shape):
-    """What ``init: sample`` must draw, written out rather than via tabascal.seeds."""
+    """What ``init: sample`` must draw, written out rather than via tabascal.seeds.
+
+    Each complex part N(0, 1), as the model's ``r_base + 1j * i_base``: the
+    circular normal JAX draws for ``dtype=complex`` has parts of variance 1/2,
+    so it is scaled by sqrt(2).
+    """
     key = jax.random.fold_in(jax.random.PRNGKey(seed), zlib.crc32(tag.encode()))
-    return np.asarray(jax.random.normal(key, shape, dtype=complex))
+    return np.sqrt(2.0) * np.asarray(jax.random.normal(key, shape, dtype=complex))
 
 
 def base_latent(comp):

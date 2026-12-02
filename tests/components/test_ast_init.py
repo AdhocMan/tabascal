@@ -611,6 +611,30 @@ class TestThePriorAmplitudeIsTheWidthItClaims:
         assert "data" in message
 
 
+class TestASampleInitIsADrawFromThePrior:
+    """``init: sample`` starts where a draw from the fitted prior would.
+
+    The model's latent is a real and an imaginary standard normal; JAX's complex
+    normal is the circular one with each part ``N(0, 1/2)``, which would start
+    the fit at ``1/sqrt(2)`` of the prior width.
+    """
+
+    def test_the_base_is_the_standard_normal_the_model_draws(self, tmp_path):
+        from tabascal.dist import standard_normal_draw
+        from tabascal.seeds import component_key
+
+        comp = setup_ast(ast_config(tmp_path, init="sample"))
+        expected = standard_normal_draw(
+            component_key(comp.seed, comp.seed_tag),
+            (comp.n_bl, comp.n_k_freq_ast, comp.n_k_time_ast),
+            dtype=complex,
+        )
+
+        np.testing.assert_allclose(
+            np.asarray(comp.init_ast_k_base), np.asarray(expected), rtol=1e-4, atol=1e-4
+        )
+
+
 class TestTheFrequencyKneeIsAskedForAsABandwidth:
     """``corr_freq_hz`` is a correlation bandwidth in Hz, not a knee.
 
