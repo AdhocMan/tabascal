@@ -11,6 +11,7 @@ from tabascal.scripts._device_memory import default_memory_on_demand
 
 default_memory_on_demand()
 
+import functools
 import os
 import sys
 from contextlib import contextmanager, redirect_stdout
@@ -185,12 +186,27 @@ def evaluate_init(tab_config, model, key, truth=None):
 
 @contextmanager
 def _stdout_logger(log_path, enabled):
-    if not enabled:
+    """Tee stdout into the run's log, on process 0 alone.
+
+    Gated here rather than only by the caller, so a multi-process caller that
+    leaves ``enabled`` at its default does not have every rank truncate the
+    same file. Opening it is the one step that can fail, and only on process 0,
+    so its outcome goes through :func:`fail_together`, which every process
+    reaches whether or not logging is enabled.
+    """
+    log, failure = None, None
+    if enabled and is_process_0():
+        try:
+            log = open(log_path, "w")
+        except OSError as error:
+            failure = error
+    fail_together(failure, "open the run log")
+
+    if log is None:
         yield
         return
-    with open(log_path, "w") as log:
-        with redirect_stdout(_Tee(sys.stdout, log)):
-            yield
+    with log, redirect_stdout(_Tee(sys.stdout, log)):
+        yield
 
 
 @dataclass
@@ -524,7 +540,7 @@ def _subtract(config: RunConfig, paths):
 
     # Persist the real TLEs this run resolved so it can be reproduced later.
     # Only process 0 writes the shared result path in distributed runs.
-    if is_process_0():
+    def save_orbits():
         n_rfi_real = getattr(tab_config, "n_rfi_real", None)
         used_ids = getattr(tab_config, "norad_ids", None)
         used_records = getattr(tab_config, "orbit_records", None)
@@ -544,6 +560,8 @@ def _subtract(config: RunConfig, paths):
                 "  (reuse via --extra-orbit-dir to reproduce this run's "
                 "trajectory priors)"
             )
+
+    _on_process_0("save the orbits used", save_orbits)
 
     # Before sharding, so every rank perturbs the same local arrays the same way.
     model.init_params = jitter_init(
@@ -584,12 +602,18 @@ def _subtract(config: RunConfig, paths):
         print(f"log_p : {nlog_p:.3e}")
 
     # Plotting from precomputed (replicated) predictions is safe on process 0
-    # alone. plot_prior is different: it draws fresh model samples, and under
-    # multi-process any model evaluation is a collective -- running it on one
-    # rank would deadlock -- so it is skipped there rather than gated.
-    if config.plots.init and is_process_0():
-        from tabascal.plot import plot_init
-        plot_init(tab_config, init_pred, truth, paths.name, paths.plot_dir)
+    # alone -- through _on_process_0, so a plot that fails there does not leave
+    # the workers in the fit's first collective. plot_prior is different: it
+    # draws fresh model samples, and under multi-process any model evaluation is
+    # a collective -- running it on one rank would deadlock -- so it is skipped
+    # there rather than gated.
+    if config.plots.init:
+        def plot_init(pred):
+            from tabascal.plot import plot_init
+            plot_init(tab_config, pred, truth, paths.name, paths.plot_dir)
+
+        # Bound now rather than closed over: init_pred is deleted just below.
+        _on_process_0("plot the initial predictions", functools.partial(plot_init, init_pred))
     # Written and plotted: let its visibilities, each replicated on every
     # device under sharding, go before the fit and the MAP prediction.
     del init_pred
@@ -609,15 +633,21 @@ def _subtract(config: RunConfig, paths):
             state=model.state, constants=model.constants, truth=truth,
         )
 
-        if config.plots.opt and is_process_0():
-            from tabascal.plot import plot_opt
-            plot_opt(tab_config, vi_pred, truth, paths.name, paths.plot_dir)
+        if config.plots.opt:
+            def plot_opt():
+                from tabascal.plot import plot_opt
+                plot_opt(tab_config, vi_pred, truth, paths.name, paths.plot_dir)
 
-        if config.plots.losses and is_process_0():
-            import numpy as np
-            from tabascal.plot import plot_losses
-            with np.load(run_trace_path(tab_config.config.opt, paths.map_path)) as trace:
-                plot_losses(dict(trace), paths.name, paths.plot_dir)
+            _on_process_0("plot the optimised predictions", plot_opt)
+
+        if config.plots.losses:
+            def plot_losses():
+                import numpy as np
+                from tabascal.plot import plot_losses
+                with np.load(run_trace_path(tab_config.config.opt, paths.map_path)) as trace:
+                    plot_losses(dict(trace), paths.name, paths.plot_dir)
+
+            _on_process_0("plot the loss trace", plot_losses)
 
         # The loss at each step is taken before that step's update, so the
         # first is at the initial parameters and the last one step short of the MAP.
@@ -687,7 +717,8 @@ def run(args):
                 args.name,
                 extra_orbit_dir=args.extra_orbit_dir,
                 norad_path=getattr(args, "norad_path", None),
-                log=getattr(args, "log", True) and is_process_0(),
+                # Process 0 alone writes it; _stdout_logger gates on that itself.
+                log=getattr(args, "log", True),
             )
     except (TLEError, TruthError, ConfigValidationError) as e:
         print(f"\nError: {e}", file=sys.stderr)
