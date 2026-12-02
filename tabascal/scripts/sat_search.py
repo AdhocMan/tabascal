@@ -625,16 +625,11 @@ def run(args) -> int:
     """
     check_arguments(args)
 
-    import jax
+    from tabascal.precision import restored_precision
 
-    was_x64 = jax.config.read("jax_enable_x64")
-    was_matmul = jax.config.jax_default_matmul_precision
-    try:
+    with restored_precision():
         set_precision_for_scan(args.precision or "single")
         return _search(args)
-    finally:
-        jax.config.update("jax_enable_x64", was_x64)
-        jax.config.update("jax_default_matmul_precision", was_matmul)
 
 
 def main():

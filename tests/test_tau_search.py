@@ -2120,7 +2120,6 @@ def stub_config_mode(monkeypatch, obs, record, tmp_path):
     both precisions from the outside.
     """
     import tabascal.config
-    import tabascal.scripts._run_tabascal_impl as impl
     from tabascal.schema import validate_config
 
     config = validate_config({
@@ -2165,7 +2164,7 @@ def stub_config_mode(monkeypatch, obs, record, tmp_path):
     monkeypatch.setattr(
         tabascal.config, "TabConfig", lambda cfg, ms_path, **kw: tab_config
     )
-    monkeypatch.setattr(impl, "set_precision", lambda cfg: None)
+    monkeypatch.setattr("tabascal.precision.set_precision", lambda cfg: None)
 
     return config
 

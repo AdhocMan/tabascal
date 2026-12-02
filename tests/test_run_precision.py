@@ -8,18 +8,15 @@
 import jax
 import pytest
 
-from tabascal.scripts._run_tabascal_impl import (
-    assert_precision_supported,
-    set_precision,
-)
+from tabascal.precision import restored_precision, set_named_precision, set_precision
+from tabascal.scripts._run_tabascal_impl import assert_precision_supported
 
 
 @pytest.fixture(autouse=True)
 def restore_x64():
-    """Preserve the global jax_enable_x64 flag across these tests."""
-    original = jax.config.read("jax_enable_x64")
-    yield
-    jax.config.update("jax_enable_x64", original)
+    """Preserve the global precision flags across these tests."""
+    with restored_precision():
+        yield
 
 
 @pytest.mark.parametrize(
@@ -51,6 +48,63 @@ def test_single_disables_x64_after_sgp4jax_enabled_it():
     jax.config.update("jax_enable_x64", True)
     assert set_precision({"model": {"precision": "single"}}) is False
     assert jax.config.read("jax_enable_x64") is False
+
+
+def test_a_named_precision_is_the_same_switch():
+    assert set_named_precision("double") is True
+    assert jax.config.read("jax_enable_x64") is True
+    assert set_named_precision("single") is False
+    assert jax.config.read("jax_enable_x64") is False
+
+
+def test_the_run_still_reaches_the_switch_through_its_own_module():
+    """``run`` calls it there, and that is where tests replace it."""
+    from tabascal.scripts import _run_tabascal_impl
+
+    assert _run_tabascal_impl.set_precision is set_precision
+
+
+class TestRestoredPrecision:
+
+    def test_both_flags_come_back(self):
+        jax.config.update("jax_enable_x64", True)
+        jax.config.update("jax_default_matmul_precision", "default")
+
+        with restored_precision():
+            set_named_precision("single")
+            assert jax.config.read("jax_enable_x64") is False
+
+        assert jax.config.read("jax_enable_x64") is True
+        assert jax.config.jax_default_matmul_precision == "default"
+
+    def test_they_come_back_when_the_body_raises(self):
+        jax.config.update("jax_enable_x64", True)
+
+        with pytest.raises(RuntimeError, match="scan failed"):
+            with restored_precision():
+                set_named_precision("single")
+                raise RuntimeError("scan failed")
+
+        assert jax.config.read("jax_enable_x64") is True
+
+
+def test_the_switch_does_not_import_the_run_stack():
+    """The light-curve and search commands need the switch alone; importing the
+    run's implementation for it pulled in the optimiser, the writers and the
+    orbit stack, and set the device memory policy at import."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, tabascal.precision as p; p.set_named_precision('single'); "
+        "heavy = [m for m in ('tabascal.scripts._run_tabascal_impl', 'optax', "
+        "'tabascal.write', 'tabascal.tab_tools') if m in sys.modules]; "
+        "assert not heavy, heavy"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
 
 
 # ---------------------------------------------------------------------------

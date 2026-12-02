@@ -41,6 +41,8 @@ from tabascal.distributed import (
 from tabascal.imports import import_components
 from tabascal.jitter import jitter_init
 from tabascal.opt_schedule import validate_opt
+# Re-exported: `run` calls it through this module, where tests replace it.
+from tabascal.precision import set_precision  # noqa: F401
 from tabascal.seeds import config_seed, describe_random_draws, run_key
 from tabascal.write import check_input_column, write_results_xds
 from tabascal.orbit import TLEError, save_orbits_for_reuse
@@ -655,39 +657,6 @@ def _subtract(config: RunConfig, paths):
         print(f"log_p @ last step : {losses[-1] / 2:.3e}")
     else:
         write_ms_if_enabled(tab_config, ms_path, paths.init_pred_path)
-
-
-def set_precision(config):
-    """Enable/disable JAX float64 based on ``model.precision``.
-
-    sgp4jax (and potentially other jax-based libraries) call
-    jax.config.update("jax_enable_x64", True) at import time, so this toggle must
-    run *after* those imports to take effect — single precision has to actively
-    disable x64 that they turned on. The x64-setting libraries are imported
-    explicitly here so the ordering is preserved even if the module-level imports
-    are refactored away. WARNING: any future jax-based dependency that flips
-    jax_enable_x64 on import must be imported here, before this update, or single
-    precision will silently run as double.
-
-    Also force full-fp32 matmuls. On Ampere+ GPUs JAX defaults f32 matmuls to
-    TF32 (~10-bit mantissa), which silently wrecks the visibility/GP linear
-    algebra in single precision (reduced chi^2 explodes to ~1e14) while leaving
-    CPU and double precision untouched — so it only bites on GPU once x64 is
-    genuinely off. "highest" pins true fp32 (and is a no-op under x64).
-
-    Returns the resulting ``jax_enable_x64`` value.
-    """
-    import jax  # noqa: F811 (re-imported to guarantee it's available here)
-    import sgp4jax  # noqa: F401 (enables x64 on import; must precede the toggle)
-
-    if isinstance(config, RunConfig):
-        precision = config.model.precision
-    else:
-        precision = (config.get("model") or {}).get("precision", "single")
-    x64 = precision == "double"
-    jax.config.update("jax_enable_x64", x64)
-    jax.config.update("jax_default_matmul_precision", "highest")
-    return x64
 
 
 def run(args):

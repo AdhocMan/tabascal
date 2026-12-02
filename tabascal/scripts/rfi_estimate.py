@@ -553,12 +553,12 @@ def set_precision_for_scan(precision: str):
     ``model.precision``, and setting it a second time from a flag nobody gave
     would overrule the config on its own subject.
 
-    Defers to :func:`tabascal.scripts._run_tabascal_impl.set_precision` rather
-    than repeating its import ordering, which is what makes the toggle stick.
+    Defers to :func:`tabascal.precision.set_precision` rather than repeating
+    its import ordering, which is what makes the toggle stick.
     """
-    from tabascal.scripts._run_tabascal_impl import set_precision
+    from tabascal.precision import set_named_precision
 
-    return set_precision({"model": {"precision": precision}})
+    return set_named_precision(precision)
 
 
 def resolve_output(args, ms_path, data_col):
@@ -652,7 +652,7 @@ def _from_config(args, offset_fit=None):
     from tabascal.config import TabConfig, load_config
     from tabascal.rfi_estimate import light_curves_from_config
     from tabascal.schema import ConfigValidationError, TrajectoryConfig
-    from tabascal.scripts._run_tabascal_impl import set_precision
+    from tabascal.precision import set_precision
 
     try:
         config = load_config(args.config)
@@ -770,16 +770,11 @@ def _from_ms(args, offset_fit=None):
     if offset_fit is None:
         return _extract_from_ms(args, None)
 
-    import jax
+    from tabascal.precision import restored_precision
 
-    was_x64 = jax.config.read("jax_enable_x64")
-    was_matmul = jax.config.jax_default_matmul_precision
-    try:
+    with restored_precision():
         set_precision_for_scan(offset_fit.pop("precision"))
         return _extract_from_ms(args, offset_fit)
-    finally:
-        jax.config.update("jax_enable_x64", was_x64)
-        jax.config.update("jax_default_matmul_precision", was_matmul)
 
 
 def _extract_from_ms(args, offset_fit):

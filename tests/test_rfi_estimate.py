@@ -1744,7 +1744,6 @@ class TestCommandLine:
         """One MS read: the estimator is handed the config's own arrays."""
         import tabascal.config
         import tabascal.rfi_estimate as mod
-        import tabascal.scripts._run_tabascal_impl as impl
         from tabascal.scripts.rfi_estimate import run
 
         config = self._make_run_config(tmp_path / "obs.ms", min_elevation=0.0)
@@ -1757,7 +1756,7 @@ class TestCommandLine:
             lambda cfg, ms_path, **kw: built.append((cfg, ms_path, kw)) or tab_config,
         )
         # Would flip jax_enable_x64 for the whole session; not under test here.
-        monkeypatch.setattr(impl, "set_precision", lambda cfg: None)
+        monkeypatch.setattr("tabascal.precision.set_precision", lambda cfg: None)
         monkeypatch.setattr(
             mod,
             "get_satellite_elevations",
@@ -1788,7 +1787,6 @@ class TestCommandLine:
         said, and name the output DATA.npz.
         """
         import tabascal.config
-        import tabascal.scripts._run_tabascal_impl as impl
         from tabascal.scripts.rfi_estimate import run
 
         config = self._make_run_config(
@@ -1798,7 +1796,7 @@ class TestCommandLine:
         monkeypatch.setattr(
             tabascal.config, "TabConfig", lambda cfg, ms_path, **kw: make_tab_config()
         )
-        monkeypatch.setattr(impl, "set_precision", lambda cfg: None)
+        monkeypatch.setattr("tabascal.precision.set_precision", lambda cfg: None)
 
         run(_cli("-c", "tab.yaml"))
 
@@ -1847,7 +1845,6 @@ class TestCommandLine:
         in silence. The manual path was fixed; this is the same subtraction.
         """
         import tabascal.config
-        import tabascal.scripts._run_tabascal_impl as impl
         import xarray as xr
         from tabascal.scripts.rfi_estimate import run
 
@@ -1889,7 +1886,7 @@ class TestCommandLine:
         monkeypatch.setattr(
             tabascal.config, "TabConfig", lambda cfg, ms_path, **kw: tab_config
         )
-        monkeypatch.setattr(impl, "set_precision", lambda cfg: None)
+        monkeypatch.setattr("tabascal.precision.set_precision", lambda cfg: None)
         out = str(tmp_path / "res.npz")
 
         run(_cli("-c", "tab.yaml", "-z", zarr_path, "-o", out))
@@ -1904,7 +1901,6 @@ class TestCommandLine:
     def test_the_config_mode_refuses_a_store_off_the_band(self, tmp_path, monkeypatch):
         """And it refuses what the manual path refuses, rather than subtracting."""
         import tabascal.config
-        import tabascal.scripts._run_tabascal_impl as impl
         import xarray as xr
         from tabascal.scripts.rfi_estimate import run
 
@@ -1922,7 +1918,7 @@ class TestCommandLine:
         monkeypatch.setattr(
             tabascal.config, "TabConfig", lambda cfg, ms_path, **kw: tab_config
         )
-        monkeypatch.setattr(impl, "set_precision", lambda cfg: None)
+        monkeypatch.setattr("tabascal.precision.set_precision", lambda cfg: None)
 
         with pytest.raises(ValueError, match="frequenc"):
             run(_cli("-c", "tab.yaml", "-z", zarr_path,
@@ -1936,7 +1932,6 @@ class TestCommandLine:
         the curves -- so it has to reach the estimator at all.
         """
         import tabascal.config
-        import tabascal.scripts._run_tabascal_impl as impl
         from tabascal.scripts.rfi_estimate import run
 
         config = self._make_run_config(tmp_path / "obs.ms", min_elevation=None)
@@ -1945,7 +1940,7 @@ class TestCommandLine:
             tabascal.config, "TabConfig",
             lambda cfg, ms_path, **kw: make_tab_config(noise=None),
         )
-        monkeypatch.setattr(impl, "set_precision", lambda cfg: None)
+        monkeypatch.setattr("tabascal.precision.set_precision", lambda cfg: None)
         out = str(tmp_path / "c.npz")
 
         run(_cli("-c", "tab.yaml", "-o", out))
@@ -1956,7 +1951,6 @@ class TestCommandLine:
 
     def test_the_config_mode_honours_the_elevation_flag(self, tmp_path, monkeypatch):
         import tabascal.config
-        import tabascal.scripts._run_tabascal_impl as impl
         from tabascal.schema import TrajectoryConfig
         from tabascal.scripts.rfi_estimate import run
 
@@ -1965,7 +1959,7 @@ class TestCommandLine:
         monkeypatch.setattr(
             tabascal.config, "TabConfig", lambda cfg, ms_path, **kw: make_tab_config()
         )
-        monkeypatch.setattr(impl, "set_precision", lambda cfg: None)
+        monkeypatch.setattr("tabascal.precision.set_precision", lambda cfg: None)
 
         run(_cli("-c", "tab.yaml", "--no-elevation-cut",
                  "-o", str(tmp_path / "c.npz")))
@@ -1982,7 +1976,6 @@ class TestCommandLine:
         only way to measure the ones that were up.
         """
         import tabascal.config
-        import tabascal.scripts._run_tabascal_impl as impl
         from tabascal.scripts.rfi_estimate import run
 
         config = self._make_run_config(tmp_path / "obs.ms", min_elevation=20.0)
@@ -1992,7 +1985,7 @@ class TestCommandLine:
             tabascal.config, "TabConfig",
             lambda cfg, ms_path, **kw: (kwargs.update(kw), make_tab_config())[1],
         )
-        monkeypatch.setattr(impl, "set_precision", lambda cfg: None)
+        monkeypatch.setattr("tabascal.precision.set_precision", lambda cfg: None)
 
         run(_cli("-c", "tab.yaml", "-o", str(tmp_path / "c.npz")))
 
