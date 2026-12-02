@@ -1503,8 +1503,8 @@ def write_per_sat_rfi_ms(
         **Given** that the zarr's ``rfi_vis`` is the exact-arithmetic sum over
         sources of ``rfi_vis_src``,
 
-        ``|sum_r TAB_RFI_<NORAD_r> - TAB_RFI_DATA|
-            <= (n_src + n_sample + 2) * ulp32(max_s sum_r |rfi_vis_src[s, r]|)``
+        ``|sum_r TAB_RFI_<NORAD_r> - TAB_RFI_DATA|``
+        ``<= (n_src + n_sample + 2) * ulp32(max_s sum_r |rfi_vis_src[s, r]|)``
 
         per component, the real and imaginary parts separately, since a
         complex64 cast rounds each of them on its own.

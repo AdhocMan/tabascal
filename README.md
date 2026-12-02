@@ -25,9 +25,11 @@ A result on real data from a low-frequency aperture array (EDA2): a 151 MHz obse
 TABASCAL is pure Python — no compiler or CUDA toolkit is needed to install it.
 It requires **Python 3.10–3.13**.
 
-TABASCAL reads and writes Measurement Sets and therefore needs
-**`python-casacore`**, which is *not* a pip dependency. Install it with conda
-first, then pip-install TABASCAL into the same environment:
+TABASCAL reads and writes Measurement Sets and therefore depends on
+**`python-casacore`**. It is a declared dependency, but PyPI only has wheels for
+it on linux-x86_64: anywhere else pip would try to build it from source. So
+install it with conda first, then pip-install TABASCAL into the same
+environment, where pip finds it already satisfied:
 
 ```bash
 conda create -n tab-env -c conda-forge "python>=3.10,<3.14" python-casacore
@@ -46,10 +48,10 @@ For NVIDIA GPU support (Linux only), use the `cuda12` extra (or `cuda13`):
 pip install "tabascal[cuda12] @ git+https://github.com/epfl-radio-astro/tabascal.git"
 ```
 
-`python-casacore` is pip-installable on **linux-x86_64**, so the conda step can
-be skipped there. On **macOS and linux-aarch64** the conda route is strongly
-recommended, as `python-casacore` is difficult to build from source on those
-platforms.
+On **linux-x86_64** pip installs a `python-casacore` wheel itself, so the conda
+step can be skipped there. On **macOS and linux-aarch64** the conda route is
+strongly recommended, as `python-casacore` is difficult to build from source on
+those platforms.
 
 See the [installation guide](https://tabascal.readthedocs.io/en/latest/usage.html#installation)
 for the full details.
@@ -70,8 +72,13 @@ the log, `plots/` and `results/`. Pass `-od path/to/output_dir`, or set
 a run's results into the Measurement Set again.
 
 The results are written to a `.zarr` file and then transferred into the
-Measurement Set as the `TAB_AST_DATA`, `TAB_RFI_DATA`, `TAB_AST_RES`,
-`TAB_RFI_RES` and `TAB_RES_DATA` columns.
+Measurement Set: the calibrated data as the standard `CORRECTED_DATA` column,
+the models and residuals as the `TAB_AST_DATA`, `TAB_RFI_DATA`, `TAB_AST_RES`,
+`TAB_RFI_RES` and `TAB_RES_DATA` columns, and `WEIGHT_SPECTRUM` and `WEIGHT`
+recomputed for the calibrated data. `DATA` and `MODEL_DATA` are left untouched.
+A run with `data.save_rfi_per_sat: true` can also be exported as one RFI column
+per satellite with `tabascal rfi-per-sat path/to/runs/latest`. See
+[the output guide](https://tabascal.readthedocs.io/en/latest/output.html).
 
 Every option is listed by the help context:
 
@@ -80,6 +87,7 @@ tabascal -h                # top-level: lists the subcommands
 tabascal run -h            # every option of the run subcommand
 tabascal light-curve -h    # every option of the light-curve subcommand
 tabascal search -h         # every option of the search subcommand
+tabascal rfi-per-sat -h    # every option of the per-satellite export
 ```
 
 The satellite orbital elements TABASCAL needs are fetched automatically from the
@@ -98,7 +106,7 @@ Full documentation is at
 
 - [Usage guide](https://tabascal.readthedocs.io/en/latest/usage.html) — installation and a worked example
 - [Configuration file](https://tabascal.readthedocs.io/en/latest/config.html) — every config option, including model precision
-- [RFI-visibility kernels](https://tabascal.readthedocs.io/en/latest/kernels.html) — the optional compiled CPU/GPU kernels
+- [RFI-visibility kernels](https://tabascal.readthedocs.io/en/latest/kernels.html) — the compiled CPU/GPU kernels (`ri_kernels`, a required dependency; GPU via the `cuda12`/`cuda13` extras)
 - [Components](https://tabascal.readthedocs.io/en/latest/components.html) — the modular forward model
 - [Satellite orbit records](https://tabascal.readthedocs.io/en/latest/orbits.html) — where orbital elements come from
 - [Developer install](https://tabascal.readthedocs.io/en/latest/installation.html) — pixi environments, tests and docs builds

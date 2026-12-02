@@ -1027,6 +1027,7 @@ def latent_to_signal_init(
     -------
     tuple[Array, list[Array], list[tuple[int, int]], list[slice]]
         (latent_pk, latent_ks, pads, idxs_pad_ss):
+
         - latent_pk: Power spectrum evaluated at the remaining k-modes.
         - latent_ks: List of k-modes for each dimension after cutting.
         - pads: Padding widths to reach the padded, supersampled Fourier grid.
@@ -1139,6 +1140,7 @@ def latent_to_signal_dft_init(
     -------
     tuple[Array, list[Array], list[Array], int]
         (latent_pk, latent_ks, mats, first_axis):
+
         - latent_pk, latent_ks: as :func:`latent_to_signal_init`.
         - mats: one ``(n_k, n_out)`` complex matrix per axis.
         - first_axis: which axis to contract first, the order that makes the

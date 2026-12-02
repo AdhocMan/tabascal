@@ -27,7 +27,6 @@ The components pass their results to one another through a shared state dictiona
        Traj [label="Trajectory\nComponent", shape=box];
        RFISig [label="RFI Signal\nComponent", shape=box];
        RFIVis [label="RFI Visibility\nCalculation\nComponent", shape=box];
-       AstPos [label="Astronomical\nPosition\nComponent", shape=box];
        AstSig [label="Astronomical\nSignal\nComponent", shape=box];
        AstVis [label="Astronomical\nVisibility\nComponent", shape=box];
        Gain [label="Gain\nComponent", shape=box];
@@ -47,7 +46,7 @@ The components pass their results to one another through a shared state dictiona
        rfi_xyz -> RFIVis;
        rfi_A -> RFIVis;
        RFIVis -> vis_rfi;
-       AstPos -> ast_radec;
+       AstSig -> ast_radec;
        AstSig -> ast_I;
        ast_radec -> AstVis;
        ast_I -> AstVis;

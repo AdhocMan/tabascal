@@ -37,8 +37,9 @@ The metrics compared against references are `total_runtime`,
 reported but not asserted.
 
 References are keyed by `(variant, precision)` and are only meaningful on the
-node type they were measured on. None are recorded for these cases yet, so until
-they are measured on Daint every metric is reported and none asserted. Sanity therefore requires the run to have used
+node type they were measured on. They are recorded for the `daint:gpu` partition
+(GH200) for all three cases, in both classes — the multi-GPU ones on four GH200s
+— so on Daint every metric with a reference is asserted. Sanity therefore requires the run to have used
 exactly the expected number of GPUs of exactly the expected kind (`GH200`) —
 anything else fails rather than being silently compared against timings it
 cannot be compared against. That gate is on the *comparison*, not on running the

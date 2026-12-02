@@ -466,7 +466,7 @@ class TabConfig:
 
         The noise is carried with the data -- ``sigma_cal = sigma / |g_p
         conj(g_q)|`` -- which is the point of using a table rather than scaling
-        the data by hand: get this wrong and chi^2 is off by |g|^2. It is
+        the data by hand: get this wrong and chi^2 is off by ``|g|^2``. It is
         therefore resolved onto the visibilities first, since a gain that varies
         over frequency or time makes a scalar or per-baseline noise vary with
         them too.

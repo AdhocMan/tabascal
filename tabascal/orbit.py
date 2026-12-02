@@ -141,6 +141,7 @@ def orbit_cache_dir() -> Path:
     """Return the managed TLE cache directory, creating it if possible.
 
     The directory is resolved in priority order:
+
     1. ``ORBIT_CACHE_DIR`` environment variable (if set).
     2. The platform user-cache directory (e.g. ``~/.cache/orbit-cache`` on Linux,
        ``~/Library/Caches/orbit-cache`` on macOS).

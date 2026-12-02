@@ -82,7 +82,27 @@ SGP4 component tests use a bundled TLE cache (`tabascal/data/tles/`) and run
 without Space-Track credentials.
 
 The end-to-end pipeline tests, which compare inference results against recorded
-reference values, are described in [Pipeline tests](pipeline_tests.md).
+reference values, are described in [Pipeline tests](pipeline_tests.md). They are
+marked `slow`, so `pytest -m "not slow"` skips them for a quick run. Coverage is
+not collected by default; `pixi run -e dev coverage` collects it.
+
+## Linting and type checking
+
+CI runs [ruff](https://docs.astral.sh/ruff/) and mypy on every pull request, with
+the configuration in `pyproject.toml`:
+
+```bash
+pixi run -e dev lint        # ruff check
+pixi run -e dev typecheck   # mypy
+```
+
+To run the same checks before each commit, install the
+[pre-commit](https://pre-commit.com/) hooks once:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
 
 ## Building the documentation
 

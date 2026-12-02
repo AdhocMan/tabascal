@@ -12,16 +12,16 @@ out_dir/
 |           └── run.json                        # How it was run, what it read, and its status
 |           └── log.txt                         # The run's console output, bar the final summaries
 |           ├── plots/
-|               └── sweep_init_ast_vis_imag.pdf         # Astronomical visibility prediction of initial parameters
+|               └── sweep_init_ast_vis_real_imag.pdf    # Astronomical visibility prediction of initial parameters
 |               └── sweep_init_gains_amp_phase.pdf      # Gain prediction of initial parameters
-|               └── sweep_init_rfi_vis_imag.pdf         # RFI visibility prediction of initial parameters
-|               └── sweep_map_ast_vis_imag.pdf          # Astronomical visibility prediction of optimised parameters
+|               └── sweep_init_rfi_vis_amp_phase.pdf    # RFI visibility prediction of initial parameters
+|               └── sweep_map_ast_vis_real_imag.pdf     # Astronomical visibility prediction of optimised parameters
 |               └── sweep_map_gains_amp_phase.pdf       # Gain prediction of optimised parameters
-|               └── sweep_map_rfi_vis_imag.pdf          # RFI visibility prediction of optimised parameters
+|               └── sweep_map_rfi_vis_amp_phase.pdf     # RFI visibility prediction of optimised parameters
 |               └── sweep_opt_loss.pdf                  # The optimiser trace against iteration and time
-|               └── sweep_prior_ast_vis_imag.pdf        # Astronomical visibility prediction of prior distribution
+|               └── sweep_prior_ast_vis_real_imag.pdf   # Astronomical visibility prediction of prior distribution
 |               └── sweep_prior_gains_amp_phase.pdf     # Gain prediction of prior distribution
-|               └── sweep_prior_rfi_vis_imag.pdf        # RFI visibility prediction of prior distribution
+|               └── sweep_prior_rfi_vis_amp_phase.pdf   # RFI visibility prediction of prior distribution
 |           ├── results/
 |               └── init_pred.zarr              # Initial parameter prediction values
 |               └── init_pred.B                 # The calibration the initial values imply

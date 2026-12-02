@@ -9,16 +9,17 @@ the pinned jax/jaxlib versions.
 ### Create a conda environment with `python-casacore` installed
 
 TABASCAL interacts with Measurement Sets and therefore depends on
-`python-casacore`, which is *not* a pip dependency of TABASCAL. Install it with
-conda first:
+`python-casacore`. It is a declared dependency, but PyPI only has wheels for it
+on linux-x86_64: anywhere else pip would try to build it from source. Install it
+with conda first, so pip finds it already satisfied:
 
 ```bash
 conda create -n tab-env -c conda-forge "python>=3.10,<3.14" python-casacore
 conda activate tab-env
 ```
 
-`python-casacore` is pip-installable on **linux-x86_64**, so this step can be
-skipped there. On **macOS and linux-aarch64** the conda route is strongly
+On **linux-x86_64** pip installs a `python-casacore` wheel itself, so this step
+can be skipped there. On **macOS and linux-aarch64** the conda route is strongly
 recommended, as `python-casacore` is difficult to build from source on those
 platforms.
 
