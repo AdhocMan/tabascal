@@ -1,0 +1,12 @@
+# The workflows pin every action to a commit SHA. Dependabot keeps those pins
+# current, as pull requests that update the SHA and its version comment
+# together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]

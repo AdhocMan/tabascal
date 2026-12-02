@@ -2,8 +2,6 @@ name: Tests
 
 on:
   workflow_dispatch:
-    branches:
-      - '**'
   push:
     branches:
       - main
@@ -11,6 +9,16 @@ on:
   pull_request:
     branches:
       - '**'
+
+# Least privilege by default; the one job that pushes asks for write itself.
+permissions:
+  contents: read
+
+# A new push to a pull request supersedes the run in progress. Pushes to main and
+# develop are left to finish, so each commit there keeps its own result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -32,7 +40,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup test environment
         uses: ./.github/actions/setup-test-env
@@ -60,9 +68,6 @@ jobs:
     name: Test Coverage
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    permissions:
-      # Only to push the badge payload to the orphan `badges` branch below.
-      contents: write
     env:
       # Lifted to the job so the upload step can be gated on whether it is set;
       # the secrets context is not available in a step-level `if`.
@@ -70,7 +75,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup test environment
         uses: ./.github/actions/setup-test-env
@@ -82,7 +87,7 @@ jobs:
           pytest tests/ --cov=tabascal --cov-report=xml --cov-report=html --cov-report=term -v
 
       - name: Upload coverage reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-report
           path: |
@@ -97,18 +102,51 @@ jobs:
       # the badge sat at "unknown" while CI stayed green.
       - name: Upload coverage to Codecov
         if: env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@v5
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
         with:
           files: coverage.xml
           token: ${{ env.CODECOV_TOKEN }}
           fail_ci_if_error: true
 
-      # The README badge is served from this repo rather than a third party:
-      # Codecov cannot see an org until its app is approved there, which is not
-      # ours to grant. Writes a shields.io endpoint payload to an orphan `badges`
-      # branch, so main's history stays free of per-run commits.
+      - name: Coverage summary
+        run: |
+          echo "## Test Coverage Summary" >> $GITHUB_STEP_SUMMARY
+          python -c "
+          import xml.etree.ElementTree as ET
+          tree = ET.parse('coverage.xml')
+          root = tree.getroot()
+          line_rate = float(root.attrib['line-rate']) * 100
+          branch_rate = float(root.attrib['branch-rate']) * 100
+          print(f'- Line Coverage: {line_rate:.1f}%')
+          print(f'- Branch Coverage: {branch_rate:.1f}%')
+          " >> $GITHUB_STEP_SUMMARY || echo "Coverage parsing failed"
+
+  # The README badge is served from this repo rather than a third party:
+  # Codecov cannot see an org until its app is approved there, which is not
+  # ours to grant. Writes a shields.io endpoint payload to an orphan `badges`
+  # branch, so main's history stays free of per-run commits. A job of its own,
+  # on main only, so the write token is never handed to the job that runs the
+  # pull request's code.
+  coverage-badge:
+    name: Publish coverage badge
+    needs: coverage
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Only to push the badge payload to the orphan `badges` branch.
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download coverage report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: coverage-report
+
       - name: Publish coverage badge
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           python - <<'PY'
           import json, xml.etree.ElementTree as ET
@@ -141,16 +179,3 @@ jobs:
           git -C ../badges diff --cached --quiet \
             || git -C ../badges commit -m "coverage badge for ${GITHUB_SHA::7}"
           git -C ../badges push origin badges
-
-      - name: Coverage summary
-        run: |
-          echo "## Test Coverage Summary" >> $GITHUB_STEP_SUMMARY
-          python -c "
-          import xml.etree.ElementTree as ET
-          tree = ET.parse('coverage.xml')
-          root = tree.getroot()
-          line_rate = float(root.attrib['line-rate']) * 100
-          branch_rate = float(root.attrib['branch-rate']) * 100
-          print(f'- Line Coverage: {line_rate:.1f}%')
-          print(f'- Branch Coverage: {branch_rate:.1f}%')
-          " >> $GITHUB_STEP_SUMMARY || echo "Coverage parsing failed"

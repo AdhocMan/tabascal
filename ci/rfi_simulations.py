@@ -124,7 +124,9 @@ def sim_configs() -> dict[str, Path]:
 
 def latest_tabsim_version() -> str:
     """The newest final, unyanked tabsim release."""
-    with urllib.request.urlopen("https://pypi.org/pypi/tabsim/json") as r:
+    # Bounded: an unanswered request would otherwise hold the job to its own
+    # timeout with nothing in the log to say why.
+    with urllib.request.urlopen("https://pypi.org/pypi/tabsim/json", timeout=60) as r:
         releases = json.load(r)["releases"]
     versions = [
         Version(v) for v, files in releases.items()

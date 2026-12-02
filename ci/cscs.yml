@@ -1,5 +1,8 @@
 include:
-  - remote: 'https://gitlab.com/cscs-ci/recipes/-/raw/master/templates/v2/.ci-ext.yml'
+  # Pinned to a commit of cscs-ci/recipes rather than `master`, so a change
+  # there cannot alter what this pipeline runs without a change here. Bump it
+  # deliberately (`git ls-remote https://gitlab.com/cscs-ci/recipes.git master`).
+  - remote: 'https://gitlab.com/cscs-ci/recipes/-/raw/b4605e2e451b04612dd8c15ff67c90c02421acfa/templates/v2/.ci-ext.yml'
 
 variables:
   # Default all jobs to a single GPU so the unit tests and the single-GPU perf

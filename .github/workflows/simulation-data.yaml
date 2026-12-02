@@ -15,6 +15,10 @@ on:
     - cron: '41 4 * * *'
   workflow_dispatch:
 
+# Uploads authenticate with HF_TOKEN, not the GitHub token.
+permissions:
+  contents: read
+
 # Two runs for the same release would both simulate and both upload.
 concurrency:
   group: simulation-data
@@ -38,10 +42,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
           cache: pip
@@ -58,14 +62,19 @@ jobs:
       # Through the test extra, so tabsim runs against the same dependency
       # bounds (xarray, zarr, ...) as the tests that will read its output. tabsim
       # is pinned to the version checked above in case a release lands meanwhile.
+      # The version reaches the shell through env, not by expanding the
+      # expression into the script, so its text is never parsed as shell.
       - name: Install tabsim ${{ steps.check.outputs.version }}
         if: steps.check.outputs.missing == 'true'
+        env:
+          TABSIM_VERSION: ${{ steps.check.outputs.version }}
         run: |
-          pip install ".[test]" "tabsim==${{ steps.check.outputs.version }}"
+          pip install ".[test]" "tabsim==$TABSIM_VERSION"
 
       - name: Simulate and upload
         if: steps.check.outputs.missing == 'true'
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          TABSIM_VERSION: ${{ steps.check.outputs.version }}
         run: |
-          python ci/rfi_simulations.py publish --expect-version "${{ steps.check.outputs.version }}"
+          python ci/rfi_simulations.py publish --expect-version "$TABSIM_VERSION"

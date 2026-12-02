@@ -1,0 +1,36 @@
+# The build context for ci/docker/Dockerfile_cuda, whose `COPY . .` would
+# otherwise take the whole working tree into the image. Kept out: what the
+# image never reads, and local state that would make two builds of the same
+# commit differ.
+
+# Version control. Tests that scan `git ls-files` skip in the image.
+.git
+.github
+
+# Local data: simulations, run outputs, downloaded benchmark inputs.
+examples/data
+examples/test
+ci/reframe/data/data
+**/runs/
+
+# Environments, caches and build products.
+.pixi
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+coverage.xml
+docs/_build
+build
+dist
+*.egg-info
+
+# Editor and agent state.
+.claude
+.ai
+.vscode
+.idea

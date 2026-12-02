@@ -14,9 +14,21 @@ RUN apt-get update \
        curl git wget \
   && rm -rf /var/lib/apt/lists/*
 
-# Install Miniforge
-RUN wget -q https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Linux-$(uname -m).sh \
+# Install Miniforge, a pinned release checked against its published SHA-256
+# (the release's asset digests on GitHub) before it is run. Bump the version
+# and both digests together.
+ARG MINIFORGE_VERSION="26.9.4-2"
+ARG MINIFORGE_SHA256_X86_64="bbaf16b3897da24c4be50315934ba74848f617b4495982841d6a0a60e0edbbdf"
+ARG MINIFORGE_SHA256_AARCH64="1adf18b530e4ffb00886ce6d5bd2eb1fa6311d2f14709b13bd154d8cd98d94c8"
+RUN arch="$(uname -m)" \
+  && case "$arch" in \
+       x86_64)  sha="$MINIFORGE_SHA256_X86_64" ;; \
+       aarch64) sha="$MINIFORGE_SHA256_AARCH64" ;; \
+       *) echo "no Miniforge digest pinned for $arch" >&2; exit 1 ;; \
+     esac \
+  && wget -q "https://github.com/conda-forge/miniforge/releases/download/${MINIFORGE_VERSION}/Miniforge3-${MINIFORGE_VERSION}-Linux-${arch}.sh" \
        -O /tmp/miniforge.sh \
+  && echo "${sha}  /tmp/miniforge.sh" | sha256sum -c - \
   && bash /tmp/miniforge.sh -b -p /opt/conda \
   && rm /tmp/miniforge.sh
 
@@ -33,16 +45,32 @@ RUN conda create -y -n tab python=3.12 pip \
 ENV PATH="/opt/conda/envs/tab/bin:${PATH}" \
     CONDA_DEFAULT_ENV=tab
 
-# Install dependencies
-RUN pip install --no-cache-dir "ReFrame-HPC"
+# Install dependencies. Pinned, so a ReFrame release cannot change how the
+# performance checks are run without a change here.
+ARG REFRAME_VERSION="4.11.0"
+RUN pip install --no-cache-dir "ReFrame-HPC==${REFRAME_VERSION}"
 
-# Install Bencher CLI (used for perf tracking in cron jobs)
-RUN curl --proto '=https' --tlsv1.2 -sSfL https://bencher.dev/download/install-cli.sh | bash \
-  && mv /root/.cargo/bin/bencher /usr/local/bin/bencher
+# Install the Bencher CLI (used for perf tracking in cron jobs): the release
+# binary itself, checked against its published SHA-256, rather than piping an
+# install script into a shell. Bump the version and both digests together.
+ARG BENCHER_VERSION="0.6.19"
+ARG BENCHER_SHA256_X86_64="157e2b7632c77ebebacfcd0f8da229fcb5fd8490f2e326b5bd657dcc38b1c1e7"
+ARG BENCHER_SHA256_AARCH64="e2dac1a6e2be229251d8c878269a73fd7d3189d458929cbe0e188a11a27d1e1c"
+RUN case "$(uname -m)" in \
+       x86_64)  arch="x86-64"; sha="$BENCHER_SHA256_X86_64" ;; \
+       aarch64) arch="arm-64"; sha="$BENCHER_SHA256_AARCH64" ;; \
+       *) echo "no Bencher digest pinned for $(uname -m)" >&2; exit 1 ;; \
+     esac \
+  && curl --proto '=https' --tlsv1.2 -sSfL \
+       "https://github.com/bencherdev/bencher/releases/download/v${BENCHER_VERSION}/bencher-v${BENCHER_VERSION}-linux-${arch}" \
+       -o /usr/local/bin/bencher \
+  && echo "${sha}  /usr/local/bin/bencher" | sha256sum -c - \
+  && chmod +x /usr/local/bin/bencher
 
 WORKDIR /tabascal/src
 
-# Copy source last to maximise layer cache reuse
+# Copy source last to maximise layer cache reuse. What is left out -- the git
+# history, local data and caches -- is listed in .dockerignore.
 COPY . .
 
 # Install the package. The CUDA extra resolves to ri_kernels[cudaN], which pulls
