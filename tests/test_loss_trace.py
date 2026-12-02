@@ -653,11 +653,11 @@ class TestRunOpt:
 @pytest.mark.parametrize("keys", [("loss", "time_s"), ("loss", "time_s", "chi2", "vis_ast_nrmse")])
 @pytest.mark.parametrize("n_iter", [1, 4])
 def test_plot_losses_draws_a_row_per_traced_quantity(monkeypatch, tmp_path, keys, n_iter):
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
     from tabascal.plot import plot_losses
 
     figures = []
-    monkeypatch.setattr(plt, "savefig", lambda *a, **k: figures.append(plt.gcf()))
+    monkeypatch.setattr(Figure, "savefig", lambda fig, *a, **k: figures.append(fig))
     # A zero NRMSE is a valid result, and must not vanish on a log axis.
     trace = {key: np.linspace(1.0, 2.0, n_iter) for key in keys}
     trace.update({key: np.zeros(n_iter) for key in keys if key.endswith("nrmse")})

@@ -94,7 +94,6 @@ addopts       = "--cov=tabascal --cov-report=term-missing"
 [tool.coverage.run]
 source = ["tabascal"]
 omit = [
-    "tabascal/plot.py",          # matplotlib plotting, not unit-tested
     "tabascal/scripts/*",        # CLI entry points
 ]
 

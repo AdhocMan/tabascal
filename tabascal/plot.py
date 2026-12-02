@@ -8,11 +8,42 @@ import jax.numpy as jnp
 import numpy as np
 from numpyro.infer import Predictive
 
+from contextlib import contextmanager
 from datetime import datetime
 import os
 
 
-plt.rcParams["font.size"] = 18
+#: Applied around each figure this module draws, rather than written into the
+#: global rcParams at import, which would restyle every other figure in the
+#: process (the tests', and any caller's) as a side effect of importing this.
+_STYLE = {"font.size": 18}
+
+
+@contextmanager
+def _figure(n_rows: int, n_cols: int, **kwargs):
+    """``plt.subplots`` in this module's style, always a 2-D axes grid, and closed.
+
+    ``squeeze=False`` so a single row is still ``ax[0, j]``; the figure is closed
+    on the way out whether or not drawing it raised, and only that figure, so a
+    caller's own open figures are left alone.
+    """
+    with plt.rc_context(_STYLE):
+        fig, ax = plt.subplots(n_rows, n_cols, squeeze=False, **kwargs)
+        try:
+            yield fig, ax
+        finally:
+            plt.close(fig)
+
+
+def per_sample_rmse(pred: NDArray, true: NDArray) -> NDArray:
+    """RMSE of each sample on each row, over the frequency and time axes.
+
+    ``pred`` is ``(n_sample, n_row, n_freq, n_time)`` and ``true`` the
+    ``(n_row, n_freq, n_time)`` it is compared against, so the result is
+    ``(n_sample, n_row)``: column ``i`` is row ``i``'s error in each sample, what
+    :func:`plot_comparison` draws against "Sample".
+    """
+    return jnp.sqrt(jnp.mean(jnp.abs(pred - true) ** 2, axis=(-2, -1)))
 
 
 def time_units(times: NDArray) -> tuple:
@@ -121,23 +152,21 @@ def plot_complex_real_imag(
     std_r = param.real.std(axis=0)
     std_i = param.imag.std(axis=0)
 
-    fig, ax = plt.subplots(n_params, 3, figsize=(18, 4.5 * n_params))
+    with _figure(n_params, 3, figsize=(18, 4.5 * n_params)) as (fig, ax):
+        ax[0, 0].set_title("Root Mean Squared Error")
+        ax[0, 1].set_title(f"{name} Real")
+        ax[0, 2].set_title(f"{name} Imag")
 
-    ax[0, 0].set_title("Root Mean Squared Error")
-    ax[0, 1].set_title(f"{name} Real")
-    ax[0, 2].set_title(f"{name} Imag")
-
-    plot_comparison(
-        ax, times, mean_r, mean_i, std_r, std_i, true.real, true.imag, rmse, diff=diff
-    )
-
-    if save_name is not None:
-        fig.savefig(
-            os.path.join(save_dir, f"{save_name}_real_imag.pdf"),
-            format="pdf",
-            bbox_inches="tight",
+        plot_comparison(
+            ax, times, mean_r, mean_i, std_r, std_i, true.real, true.imag, rmse, diff=diff
         )
-    plt.close(fig)
+
+        if save_name is not None:
+            fig.savefig(
+                os.path.join(save_dir, f"{save_name}_real_imag.pdf"),
+                format="pdf",
+                bbox_inches="tight",
+            )
 
 
 def plot_complex_amp_phase(
@@ -157,32 +186,30 @@ def plot_complex_amp_phase(
     std_amp = jnp.abs(param).std(axis=0)
     std_phase = jnp.rad2deg(jnp.angle(param)).std(axis=0)
 
-    fig, ax = plt.subplots(n_params, 3, figsize=(18, 4.5 * n_params))
+    with _figure(n_params, 3, figsize=(18, 4.5 * n_params)) as (fig, ax):
+        ax[0, 0].set_title("Root Mean Squared Error")
+        ax[0, 1].set_title(f"{name} Magnitude")
+        ax[0, 2].set_title(f"{name} Phase")
 
-    ax[0, 0].set_title("Root Mean Squared Error")
-    ax[0, 1].set_title(f"{name} Magnitude")
-    ax[0, 2].set_title(f"{name} Phase")
-
-    plot_comparison(
-        ax,
-        times,
-        mean_amp,
-        mean_phase,
-        std_amp,
-        std_phase,
-        jnp.abs(true),
-        jnp.rad2deg(jnp.angle(true)),
-        rmse,
-        diff=diff,
-    )
-
-    if save_name is not None:
-        fig.savefig(
-            os.path.join(save_dir, f"{save_name}_amp_phase.pdf"),
-            format="pdf",
-            bbox_inches="tight",
+        plot_comparison(
+            ax,
+            times,
+            mean_amp,
+            mean_phase,
+            std_amp,
+            std_phase,
+            jnp.abs(true),
+            jnp.rad2deg(jnp.angle(true)),
+            rmse,
+            diff=diff,
         )
-    plt.close(fig)
+
+        if save_name is not None:
+            fig.savefig(
+                os.path.join(save_dir, f"{save_name}_amp_phase.pdf"),
+                format="pdf",
+                bbox_inches="tight",
+            )
 
 
 @measure_runtime
@@ -196,15 +223,10 @@ def plot_predictions(
     save_dir: str = "plots/",
 ):
 
-    rmse_ast = jnp.sqrt(
-        jnp.mean(jnp.abs(pred["vis_ast"] - truth["vis_ast"]) ** 2, axis=(0, 1))
-    )
-    rmse_rfi = jnp.sqrt(
-        jnp.mean(jnp.abs(pred["vis_rfi"] - truth["vis_rfi"]) ** 2, axis=(0, 1))
-    )
-    rmse_gains = jnp.sqrt(
-        jnp.mean(jnp.abs(pred["gains"] - truth["gains"]) ** 2, axis=(0, 1))
-    )
+    # (n_sample, n_bl) / (n_sample, n_ant): one error per sample per plotted row.
+    rmse_ast = per_sample_rmse(pred["vis_ast"], truth["vis_ast"])
+    rmse_rfi = per_sample_rmse(pred["vis_rfi"], truth["vis_rfi"])
+    rmse_gains = per_sample_rmse(pred["gains"], truth["gains"])
 
     plot_complex_real_imag(
         times=times,
@@ -329,33 +351,30 @@ def plot_losses(trace, run_name, plot_dir):
     if nrmse:
         rows.append((nrmse, "RMSE / noise"))
 
-    plt.close()
-    fig, axes = plt.subplots(
-        len(rows), 2, figsize=(14, 4 * len(rows)), sharex="col", sharey="row",
-        squeeze=False,
-    )
-    for (keys, label), (ax_it, ax_t) in zip(rows, axes):
-        for key in keys:
-            values = np.asarray(trace[key])
-            name = key.removesuffix("_nrmse") if len(keys) > 1 else None
-            # A one-step trace is a single point, which a bare line does not draw.
-            marker = "o" if values.size == 1 else None
-            ax_it.plot(values, label=name, marker=marker)
-            ax_t.plot(trace["time_s"], values, label=name, marker=marker)
-        for ax in (ax_it, ax_t):
-            # symlog where a value is zero or negative, which a log axis drops.
-            ax.set_yscale("symlog" if min(np.min(trace[k]) for k in keys) <= 0 else "log")
-            if len(keys) > 1:
-                ax.legend()
-        ax_it.set_ylabel(label)
-    axes[-1, 0].set_xlabel("Iteration")
-    axes[-1, 1].set_xlabel("Wall-clock time [s]")
-    plt.savefig(
-        os.path.join(plot_dir, f"{run_name}_opt_loss.pdf"),
-        format="pdf",
-        bbox_inches="tight",
-    )
-    plt.close()
+    with _figure(
+        len(rows), 2, figsize=(14, 4 * len(rows)), sharex="col", sharey="row"
+    ) as (fig, axes):
+        for (keys, label), (ax_it, ax_t) in zip(rows, axes):
+            for key in keys:
+                values = np.asarray(trace[key])
+                name = key.removesuffix("_nrmse") if len(keys) > 1 else None
+                # A one-step trace is a single point, which a bare line does not draw.
+                marker = "o" if values.size == 1 else None
+                ax_it.plot(values, label=name, marker=marker)
+                ax_t.plot(trace["time_s"], values, label=name, marker=marker)
+            for ax in (ax_it, ax_t):
+                # symlog where a value is zero or negative, which a log axis drops.
+                ax.set_yscale("symlog" if min(np.min(trace[k]) for k in keys) <= 0 else "log")
+                if len(keys) > 1:
+                    ax.legend()
+            ax_it.set_ylabel(label)
+        axes[-1, 0].set_xlabel("Iteration")
+        axes[-1, 1].set_xlabel("Wall-clock time [s]")
+        fig.savefig(
+            os.path.join(plot_dir, f"{run_name}_opt_loss.pdf"),
+            format="pdf",
+            bbox_inches="tight",
+        )
 
     print()
     print(f"Losses Plot Time : {datetime.now() - start}")
